@@ -32,7 +32,7 @@ O usuário passa por sete etapas em linha reta, e só as duas últimas mudam ent
 2. **Escolha:** seleciona se quer lances de ataque ou de defesa e informa a cor da camisa do seu time.
 3. **Lado de ataque:** indica para qual lado da quadra, direita ou esquerda, o time ataca no 1º tempo. O programa inverte esse lado no 2º tempo. Como a transmissão continua durante o intervalo de cerca de 10 minutos, o usuário também marca em que ponto do vídeo o 2º tempo começa.
 4. **Download:** o programa baixa o vídeo (ou usa o arquivo enviado) e guarda uma cópia local.
-5. **Identificação e organização dos lances:** no MVP, o usuário marca início e fim de cada lance por atalhos de teclado. Na Fase 2, o programa sugere os lances e o usuário revisa: pode renomear lances clicando sobre o título (ex.: `7 metros - Fulano`), reordenar a lista pela alça de 4 linhas, descartar falsos positivos e ajustar início/fim de lances específicos em `03 / EDIÇÃO DE LANCE` sem inflar a margem de corte global.
+5. **Identificação e organização dos lances:** no MVP, o usuário marca início e fim de cada lance por atalhos de teclado. Na Fase 2, o programa sugere os lances e o usuário revisa: pode renomear lances clicando sobre o título (ex.: `7 metros - Fulano`), reordenar a lista pela alça de 4 linhas, descartar falsos positivos e ajustar início/fim de lances específicos em `03 / EDIÇÃO DE LANCE` sem inflar a margem de corte global. Lances (com nome e ordem personalizada) e períodos de análise são salvos automaticamente em `markings/` e restaurados ao reabrir o mesmo vídeo.
 6. **Corte e junção (completa ou separada):** o programa recorta todos os lances ou apenas um subconjunto marcado em **Selecionar lances → Exportar separadamente**, respeitando a ordem definida na lista e permitindo continuar usando o app em paralelo (bloqueando apenas edição/exclusão dos lances em exportação).
 7. **Saída:** entrega o arquivo MP4 em `exports/` (`<nome_do_video>-YYYYMMDD-HHMM-<id>.mp4`) e o exibe automaticamente em **DISPONÍVEIS PARA BAIXAR** (mantendo visíveis as exportações das últimas 72 horas, do mais antigo para o mais recente, com download e exclusão com confirmação).
 
@@ -64,7 +64,7 @@ O módulo de identificação é o único que muda entre as fases: na Fase 1 é a
 
 ### Armazenamento e caminho para implantação
 
-**MVP local:** o arquivo enviado ou baixado pelo `yt-dlp` fica na pasta `media/` do projeto, na máquina que está executando `python app.py`. O vídeo final é salvo em `exports/`. Portanto, os arquivos não ficam no computador que apenas abre a interface no navegador; ficam no computador que hospeda o processo Python.
+**MVP local:** o arquivo enviado ou baixado pelo `yt-dlp` fica na pasta `media/` do projeto, na máquina que está executando `python app.py`. O vídeo final é salvo em `exports/`, e as marcações salvas por vídeo (lances, nomes, ordem personalizada e períodos de análise) ficam em `markings/`. Portanto, os arquivos não ficam no computador que apenas abre a interface no navegador; ficam no computador que hospeda o processo Python.
 
 **Conteinerização:** colocar o app em um container facilita empacotar Python, FFmpeg e bibliotecas, mas não transfere o processamento para uma infraestrutura mais potente por si só. O container executa no hardware do host. Arquivos gravados somente na camada interna do container podem desaparecer quando ele for removido; em desenvolvimento, usar um volume ou bind mount para persistir `media/` e `exports/`.
 

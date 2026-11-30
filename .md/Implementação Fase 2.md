@@ -112,6 +112,6 @@ As teclas e botões `I` e `O` já serviam exclusivamente para marcar, respectiva
 - O limiar entre camisa clara e escura é calculado somente a partir dos períodos selecionados. Se um período tiver iluminação muito diferente dos demais, a separação dos times pode ficar menos confiável.
 - A detecção continua dependente de câmera aberta, jogadores visíveis, camisas distinguíveis e identificação visual consistente da área do gol. Close-ups, replays, arquibancada e mudanças fortes de iluminação ainda podem gerar classificações indefinidas ou incorretas.
 - O processamento é local e usa CPU. Delimitar períodos reduz proporcionalmente o trabalho, mas períodos longos ou muitos períodos ainda podem levar tempo, conforme o hardware.
-- Não foi adicionada, nesta alteração, persistência dos períodos ao recarregar a página ou trocar de vídeo. Eles existem durante a sessão do vídeo aberto.
+- ~~Não foi adicionada, nesta alteração, persistência dos períodos ao recarregar a página ou trocar de vídeo.~~ **Resolvido:** a persistência local em `markings/` (`GET` e `PUT /api/markings/<video_key>`) agora salva e restaura automaticamente tanto os **períodos de análise** quanto os **lances** (incluindo nome e ordem personalizada), identificada por metadados do arquivo local (compatível entre seletor nativo e upload) ou pelo `id` do YouTube, sem ser apagada pela limpeza de temporários.
 
 Nenhuma dessas limitações foi alterada neste momento; estão registradas para avaliação futura.
