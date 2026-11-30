@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -43,7 +45,8 @@ DATA_DIR = default_data_dir()
 MEDIA_DIR = DATA_DIR / "media"
 EXPORT_DIR = DATA_DIR / "exports"
 TEMP_DIR = DATA_DIR / "temp"
-for directory in (MEDIA_DIR, EXPORT_DIR, TEMP_DIR):
+MARKINGS_DIR = DATA_DIR / "markings"
+for directory in (MEDIA_DIR, EXPORT_DIR, TEMP_DIR, MARKINGS_DIR):
     directory.mkdir(parents=True, exist_ok=True)
 
 # ffmpeg, ffprobe e deno ficam na pasta "vendor" do pacote. Colocá-la no começo do PATH faz o
@@ -338,6 +341,158 @@ def read_youtube_title(info_files) -> str | None:
     return None
 
 
+def read_youtube_id(info_files) -> str | None:
+    """Extrai o identificador único do vídeo do YouTube a partir do .info.json."""
+    for info_file in info_files:
+        try:
+            data = json.loads(info_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        vid_id = str(data.get("id") or "").strip()
+        if vid_id:
+            return vid_id
+    return None
+
+
+def compute_video_key(*, original_name: str, file_size: int | None = None,
+                      duration: float | None = None, youtube_id: str | None = None) -> str:
+    """Gera uma chave determinística para persistir/restaurar marcações do mesmo vídeo."""
+    if youtube_id and youtube_id.strip():
+        raw = f"youtube:{youtube_id.strip()}"
+    else:
+        base = Path(original_name).name.strip().lower()
+        norm_name = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode("ascii")
+        size_val = max(0, int(file_size or 0))
+        dur_val = round(max(0.0, float(duration or 0.0)), 1)
+        raw = f"file:{norm_name}:{size_val}:{dur_val:.1f}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _markings_path(video_key: str) -> Path | None:
+    if not isinstance(video_key, str) or not re.fullmatch(r"[0-9a-f]{16,64}", video_key):
+        return None
+    resolved_dir = MARKINGS_DIR.resolve()
+    candidate = (MARKINGS_DIR / f"{video_key}.json").resolve()
+    if candidate.parent != resolved_dir:
+        return None
+    return candidate
+
+
+def normalize_saved_markings(payload: object) -> dict:
+    """Valida e normaliza lances (com nome e ordem) e períodos de análise para persistência."""
+    if not isinstance(payload, dict):
+        raise ValueError("Dados de marcações inválidos.")
+    raw_clips = payload.get("clips", [])
+    raw_periods = payload.get("analysis_periods", [])
+    if not isinstance(raw_clips, list) or not isinstance(raw_periods, list):
+        raise ValueError("Lances e períodos precisam ser listas.")
+
+    clips: list[dict] = []
+    for item in raw_clips:
+        if not isinstance(item, dict):
+            raise ValueError("Um dos lances informados é inválido.")
+        try:
+            start, end = float(item["start"]), float(item["end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Um dos lances possui tempo inválido.") from exc
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+            raise ValueError("Um dos lances possui intervalo inválido.")
+        raw_name = item.get("name")
+        clean_name = str(raw_name).strip()[:80] if isinstance(raw_name, str) and raw_name.strip() else None
+        clips.append({
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "auto": bool(item.get("auto", False)),
+            "name": clean_name,
+        })
+
+    periods: list[dict] = []
+    for item in raw_periods:
+        if not isinstance(item, dict):
+            raise ValueError("Um dos períodos de análise informados é inválido.")
+        try:
+            start, end = float(item["start"]), float(item["end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Um dos períodos de análise possui tempo inválido.") from exc
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+            raise ValueError("Um dos períodos de análise possui intervalo inválido.")
+        periods.append({"start": round(start, 3), "end": round(end, 3)})
+    periods.sort(key=lambda p: (p["start"], p["end"]))
+
+    video_name = payload.get("video_name")
+    clean_video_name = str(video_name).strip()[:180] if isinstance(video_name, str) and video_name.strip() else None
+    return {
+        "has_custom_order": bool(payload.get("has_custom_order", False)) and len(clips) > 1,
+        "clips": clips,
+        "analysis_periods": periods,
+        "video_name": clean_video_name,
+    }
+
+
+def load_markings(video_key: str) -> dict:
+    """Lê as marcações salvas de um vídeo, ou devolve estrutura vazia caso não existam."""
+    empty = {
+        "video_key": video_key,
+        "has_custom_order": False,
+        "clips": [],
+        "analysis_periods": [],
+        "updated_at": None,
+    }
+    path = _markings_path(video_key)
+    if path is None or not path.is_file():
+        return empty
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        normalized = normalize_saved_markings(raw)
+        return {
+            "video_key": video_key,
+            "has_custom_order": normalized["has_custom_order"],
+            "clips": normalized["clips"],
+            "analysis_periods": normalized["analysis_periods"],
+            "updated_at": raw.get("updated_at"),
+        }
+    except (OSError, ValueError):
+        return empty
+
+
+def save_markings(video_key: str, payload: object) -> dict:
+    """Persiste atomicamente lances e períodos de análise em MARKINGS_DIR (apaga se ambos vazios)."""
+    path = _markings_path(video_key)
+    if path is None:
+        raise ValueError("Identificador de vídeo inválido.")
+    normalized = normalize_saved_markings(payload)
+    if not normalized["clips"] and not normalized["analysis_periods"]:
+        path.unlink(missing_ok=True)
+        return {
+            "saved": True,
+            "cleared": True,
+            "clip_count": 0,
+            "period_count": 0,
+            "updated_at": None,
+        }
+    MARKINGS_DIR.mkdir(parents=True, exist_ok=True)
+    updated_at = round(time.time(), 3)
+    record = {
+        "version": 1,
+        "video_key": video_key,
+        "video_name": normalized["video_name"],
+        "updated_at": updated_at,
+        "has_custom_order": normalized["has_custom_order"],
+        "clips": normalized["clips"],
+        "analysis_periods": normalized["analysis_periods"],
+    }
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return {
+        "saved": True,
+        "cleared": False,
+        "clip_count": len(normalized["clips"]),
+        "period_count": len(normalized["analysis_periods"]),
+        "updated_at": updated_at,
+    }
+
+
 def export_filename_prefix(raw_name: str | None, fallback_path: Path | None = None) -> str:
     """Gera um prefixo ASCII seguro baseado no nome do vídeo original para o arquivo exportado."""
     source = (raw_name or "").strip()
@@ -403,11 +558,21 @@ def download_worker(job_id: str, url: str, cookies_browser: str = "") -> None:
         info_files = list(MEDIA_DIR.glob(f"download-{job_id}-*.info.json"))
         max_height = best_available_height(info_files, int(info.get("height") or 0))
         yt_title = read_youtube_title(info_files)
+        yt_id = read_youtube_id(info_files)
+        video_key = compute_video_key(
+            original_name=yt_title or video.name,
+            file_size=video.stat().st_size,
+            duration=info["duration"],
+            youtube_id=yt_id,
+        )
         active_media[job_id] = video
         media_names[job_id] = yt_title or video.stem
         media_sources[job_id] = {"url": url, "max_height": max_height, "cookies": cookies_browser}
-        finish_job(job_id, status="done", message="Vídeo baixado e pronto para marcar.", media_id=job_id,
-                   name=video.name, max_height=max_height, **info)
+        finish_job(
+            job_id, status="done", message="Vídeo baixado e pronto para marcar.", media_id=job_id,
+            name=video.name, max_height=max_height, video_key=video_key,
+            saved_markings=load_markings(video_key), **info,
+        )
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or "").strip()[-1200:]
         message = youtube_error_message(
@@ -445,7 +610,15 @@ def open_path():
     media_id = uuid.uuid4().hex
     active_media[media_id] = path
     media_names[media_id] = path.stem
-    return jsonify(media_id=media_id, name=path.name, **info)
+    video_key = compute_video_key(
+        original_name=path.name,
+        file_size=path.stat().st_size,
+        duration=info["duration"],
+    )
+    return jsonify(
+        media_id=media_id, name=path.name, video_key=video_key,
+        saved_markings=load_markings(video_key), **info,
+    )
 
 
 def tree_size(path: Path) -> int:
@@ -592,7 +765,15 @@ def upload():
     media_id = uuid.uuid4().hex
     active_media[media_id] = path
     media_names[media_id] = Path(uploaded.filename).stem
-    return jsonify(media_id=media_id, name=path.name, **info)
+    video_key = compute_video_key(
+        original_name=uploaded.filename,
+        file_size=path.stat().st_size,
+        duration=info["duration"],
+    )
+    return jsonify(
+        media_id=media_id, name=path.name, video_key=video_key,
+        saved_markings=load_markings(video_key), **info,
+    )
 
 
 @app.post("/api/download")
@@ -984,6 +1165,24 @@ def suggest_plays():
         target=suggest_worker, args=(job_id, path, shirt, periods, shirt_colors), daemon=True
     ).start()
     return jsonify(job_id=job_id), 202
+
+
+@app.get("/api/markings/<video_key>")
+def get_markings(video_key: str):
+    if _markings_path(video_key) is None:
+        return jsonify(error="Identificador de vídeo inválido."), 400
+    return jsonify(load_markings(video_key))
+
+
+@app.put("/api/markings/<video_key>")
+def put_markings(video_key: str):
+    try:
+        result = save_markings(video_key, request.json or {})
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except OSError as exc:
+        return jsonify(error=f"Não consegui salvar as marcações: {exc}"), 500
+    return jsonify(result)
 
 
 @app.get("/api/exports")

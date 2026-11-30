@@ -8,6 +8,7 @@ venv/
 media/
 exports/
 temp/
+markings/
 
 # Artefatos de compilação
 build/

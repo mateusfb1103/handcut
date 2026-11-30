@@ -71,5 +71,5 @@ Marque cada ação ao concluir; a etapa seguinte começa quando o critério da a
 
 - [x] Concluir o protocolo da Fase 2 em [Protocolo de Testes Fase 2.md](./Protocolo%20de%20Testes%20Fase%202.md) (100% PASSA nos 4 jogos oficiais com `YOLOX-s` `Apache-2.0` + Plano B `1A-v2` em 26/11/2026).
 - [x] Decidir licença e modelo (`YOLOX-s` `Apache-2.0` congelado no Passo 3A/3B e histórico Git higienizado no Passo 3B.5).
-- [ ] Implementar salvamento de marcações (Fase 1) e concluir a Etapa C para fechar o ciclo de testes com usuários.
+- [x] Implementar salvamento local de marcações (Fase 1) — lances (com nome e ordem personalizada) e períodos de análise persistidos automaticamente em `markings/` por vídeo, preservados entre sessões e limpezas de temporários.
 - [ ] Fazer a versão para Mac (empacotamento, assinatura e notarização da Apple).
