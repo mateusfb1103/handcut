@@ -36,7 +36,7 @@ DisableProgramGroupPage=yes
 ; Uncomment the following line to run in non administrative install mode (install for current user only).
 ;PrivilegesRequired=lowest
 OutputDir=..\dist\installer
-OutputBaseFilename=Handcut-Setup-{#MyAppVersion}
+OutputBaseFilename=Handcut-Setup
 SetupIconFile=..\handcut.ico
 SolidCompression=yes
 #if VER >= 0x06060000

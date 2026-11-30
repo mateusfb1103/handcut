@@ -42,7 +42,14 @@ Aplicativo local para carregar um vídeo `.mp4` ou `.webm` (ou baixar um vídeo 
 - `I`: marcar início do lance
 - `O`: marcar fim e adicionar o intervalo à lista
 
-Os intervalos são exportados na ordem do jogo. A margem padrão adiciona 3 segundos antes e depois de cada intervalo, limitada ao começo e ao fim do vídeo. A exportação reencoda em H.264 para permitir cortes precisos. Arquivos carregados ficam em `media/`; resultados ficam em `exports/`.
+Os intervalos seguem por padrão a ordem cronológica do jogo, mas podem ser **reordenados manualmente** pela alça de 4 linhas no início de cada card (a exportação respeita a ordem definida pelo usuário). A margem padrão adiciona 3 segundos antes e depois de cada intervalo, limitada ao começo e ao fim do vídeo. A exportação reencoda em H.264 para permitir cortes precisos. Arquivos carregados ficam em `media/`; resultados ficam em `exports/` (`<nome_do_video>-YYYYMMDD-HHMM-<id>.mp4`).
+
+### Organização da lista de lances e exportações
+
+- **Editar nome do lance:** clique sobre o nome do lance (ex.: `Lance 07`) para abrir a caixa de edição com o texto selecionado; digite o novo nome (ex.: `7 metros - Fulano`) e pressione `Enter` (ou clique fora) para salvar sem alterar a posição do lance na lista (`Esc` cancela). Deixar em branco restaura o nome padrão.
+- **Reordenar lances:** clique e segure no ícone de **4 linhas** no lado esquerdo do card para arrastá-lo até a posição desejada (o card arrastado fica menos opaco durante o movimento e volta ao normal ao soltar). O vídeo exportado mantém exatamente essa ordem.
+- **Exportar lances separadamente:** clique em **Selecionar lances** (acima de **Exportar vídeo**) para exibir caixas de seleção no começo de cada card; marque os lances desejados e clique em **Exportar separadamente** (ou **Cancelar seleção** para desistir e restaurar o estado original). Ao iniciar a exportação, as checkboxes fecham e apenas os lances em exportação ficam com os ícones de lápis e `X` desabilitados — permitindo continuar usando o restante do programa normalmente em paralelo.
+- **Disponíveis para baixar (últimas 72 horas):** ao concluir uma exportação (ou abrir o editor havendo arquivos recentes em `exports/`), o painel **DISPONÍVEIS PARA BAIXAR** aparece automaticamente abaixo de **INTERVALOS SELECIONADOS**, listando os vídeos das últimas 72 horas do mais antigo para o mais recente (que expiram primeiro), com tamanho do arquivo, ícone de download e ícone de exclusão permanente (com aviso de confirmação).
 
 ### Edição de lance específico (`03 / EDIÇÃO DE LANCE`)
 

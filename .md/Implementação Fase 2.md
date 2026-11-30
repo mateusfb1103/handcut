@@ -48,6 +48,13 @@ As teclas e botões `I` e `O` já serviam exclusivamente para marcar, respectiva
 - **Player exclusivo e proteção contra conflito de vizinhos (`computeClipEditWindow`):** reproduz a mídia já carregada (`/api/media/<media_id>`) sem reencode no servidor, restringindo a navegação e a reprodução aos `30 s` anteriores e posteriores ao lance (`CLIP_EDIT_PAD_SECONDS = 30`). Quando outro lance na lista invade essa faixa de `±30 s`, a janela é reduzida automaticamente para `other.end + 1 s` (vizinho anterior) e/ou `other.start - 1 s` (vizinho posterior).
 - **Barra de ajuste e confirmação:** barra branca representando a janela delimitada, com o trecho ocupado pelo lance destacado em verde e duas bolas verdes arrastáveis nas extremidades (duração mínima `0,5 s` e pré-visualização em tempo real do quadro), além dos botões `CANCELAR` (vermelho) e `CONFIRMAR` (verde) no mesmo estilo visual dos ícones do card e atalhos (`Espaço`, `←`/`→`, `Esc` e ajuste fino por teclado nas extremidades).
 
+### Gestão avançada de lances e grid de vídeos exportados (`DISPONÍVEIS PARA BAIXAR`)
+
+- **Renomeação inline de lances:** clicar sobre `.clip-label` (`Lance XX`) abre um `<input class="clip-label-input">` com o nome selecionado (estilo explorador de arquivos). `Enter` ou `blur` salva o nome personalizado sem reordenar a lista (`Esc` cancela e ignora atalhos globais do player).
+- **Reordenação manual de lances:** cada card possui no início (lado esquerdo) o ícone de 4 linhas (`.clip-drag-handle`) baseado em Pointer Events (compatível com navegador e `pywebview`). Enquanto arrastado, o card fica menos opaco (`.reordering`) e, ao soltar, ativa `hasCustomClipOrder = true`, impedindo que marcações futuras sobrescrevam a ordem escolhida. O `POST /api/export` e `export_worker` concatenam os trechos exatamente na ordem enviada.
+- **Seleção para exportação separada e uso em paralelo:** o botão **Selecionar lances** (`#select-clips-button`, acima de **Exportar vídeo**) ativa checkboxes no início de cada card e alterna os rótulos para **Cancelar seleção** e **Exportar separadamente**. Ao iniciar a exportação, as checkboxes fecham imediatamente e apenas os `id`s em `exportingClipIds` têm os botões de lápis e `X` desabilitados, liberando marcação, reprodução e edição dos demais lances em paralelo.
+- **Hotfix — Painel `DISPONÍVEIS PARA BAIXAR` (72h):** corrige o desaparecimento do link de download quando novos lances eram marcados durante/após uma exportação. O backend ganhou `GET /api/exports` e `DELETE /api/exports/<filename>` (`EXPORT_RETENTION_SECONDS = 72h`, ordenação crescente por `st_mtime` — mais antigos primeiro, nomenclatura `<nome_do_video>-YYYYMMDD-HHMM-<id>.mp4` e proteção `409` contra exclusão de arquivos em processamento), exibindo número, nome, tamanho, download e exclusão com confirmação abaixo de **INTERVALOS SELECIONADOS** (sem comprimir a paginação de 10 lances de `#clips-list`, e com confirmação compacta em 1 linha por 3 s).
+
 ### API e processamento
 
 - O endpoint `POST /api/suggest` passou a aceitar `periods`, uma lista de intervalos `{ start, end }`.
@@ -74,7 +81,7 @@ As teclas e botões `I` e `O` já serviam exclusivamente para marcar, respectiva
   - ordenar, unir e limitar períodos ao tamanho do vídeo;
   - rejeitar períodos inválidos;
   - garantir que períodos próximos não sejam unidos através de uma lacuna não selecionada.
-- Foram incluídos testes automatizados para a edição de lance específico (`test_index_renders_clip_editor_and_marking_toggle_controls` em `tests/test_analysis_periods.py` e verificação dos casos de conflito em `computeClipEditWindow`).
+- Foram incluídos testes automatizados para a edição de lance específico (`test_index_renders_clip_editor_and_marking_toggle_controls` em `tests/test_analysis_periods.py` e verificação dos casos de conflito em `computeClipEditWindow`), bem como para os endpoints de exportações de 72h, preservação de ordem customizada na exportação e novos controles da interface (`tests/test_exports_and_clips_ui.py`).
 - Também foram executadas verificações de sintaxe de Python e JavaScript e verificação de espaços/erros no diff.
 
 ## Problemas encontrados e corrigidos

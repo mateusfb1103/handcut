@@ -16,7 +16,7 @@ Quatro decisões estão fechadas, quatro são provisórias e uma depende de test
 | Resolução do link do YouTube | Baixa até 480p para marcar; a exportação baixa só os trechos marcados em até 1080p. | Decidida |
 | Resolução da saída | O usuário escolhe: 480p, 720p, 1080p ou original | Decidida |
 | Velocidade da exportação | Manter o reencode atual (veryfast, CRF 23) | Decidida |
-| Intervalos sobrepostos | Não juntar; lances seguidos do mesmo tipo são marcados como um corte só | Decidida |
+| Intervalos sobrepostos e exportação | Não juntar automaticamente; ordem cronológica por padrão com opção de reordenar lances manualmente, exportar subconjunto separado e listar exportações das últimas 72h em "Disponíveis para baixar" | Decidida |
 
 ## Roadmap
 

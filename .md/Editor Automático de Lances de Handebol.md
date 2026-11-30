@@ -32,9 +32,9 @@ O usuário passa por sete etapas em linha reta, e só as duas últimas mudam ent
 2. **Escolha:** seleciona se quer lances de ataque ou de defesa e informa a cor da camisa do seu time.
 3. **Lado de ataque:** indica para qual lado da quadra, direita ou esquerda, o time ataca no 1º tempo. O programa inverte esse lado no 2º tempo. Como a transmissão continua durante o intervalo de cerca de 10 minutos, o usuário também marca em que ponto do vídeo o 2º tempo começa.
 4. **Download:** o programa baixa o vídeo (ou usa o arquivo enviado) e guarda uma cópia local.
-5. **Identificação dos lances:** no MVP, o usuário marca início e fim de cada lance por atalhos de teclado. Na Fase 2, o programa sugere os lances e o usuário revisa, descartando falsos positivos e ajustando início/fim de lances específicos em `03 / EDIÇÃO DE LANCE` sem precisar inflar a margem de corte global.
-6. **Corte e junção:** o programa recorta cada lance, com margem de segurança, e junta tudo na ordem do jogo.
-7. **Saída:** entrega um único arquivo de vídeo, pronto para assistir em grupo.
+5. **Identificação e organização dos lances:** no MVP, o usuário marca início e fim de cada lance por atalhos de teclado. Na Fase 2, o programa sugere os lances e o usuário revisa: pode renomear lances clicando sobre o título (ex.: `7 metros - Fulano`), reordenar a lista pela alça de 4 linhas, descartar falsos positivos e ajustar início/fim de lances específicos em `03 / EDIÇÃO DE LANCE` sem inflar a margem de corte global.
+6. **Corte e junção (completa ou separada):** o programa recorta todos os lances ou apenas um subconjunto marcado em **Selecionar lances → Exportar separadamente**, respeitando a ordem definida na lista e permitindo continuar usando o app em paralelo (bloqueando apenas edição/exclusão dos lances em exportação).
+7. **Saída:** entrega o arquivo MP4 em `exports/` (`<nome_do_video>-YYYYMMDD-HHMM-<id>.mp4`) e o exibe automaticamente em **DISPONÍVEIS PARA BAIXAR** (mantendo visíveis as exportações das últimas 72 horas, do mais antigo para o mais recente, com download e exclusão com confirmação).
 
 ## Premissas sobre os vídeos
 
