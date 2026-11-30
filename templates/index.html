@@ -308,53 +308,79 @@
               </button>
             </div>
           </section>
-          <aside class="clips-sidebar" aria-label="Lances selecionados">
-            <div class="clips-header">
-              <div>
-                <p class="eyebrow">INTERVALOS SELECIONADOS</p>
-                <h3>
-                  Lances <span id="clip-count" class="count-pill">0</span>
-                </h3>
-              </div>
-              <label class="margin-control"
-                >Margem de corte
-                <input
-                  id="margin"
-                  type="number"
-                  min="0"
-                  max="15"
-                  step="0.5"
-                  value="3"
-                />
-                s</label
-              >
-            </div>
-            <div id="empty-clips" class="empty-state">
-              Os lances marcados aparecerão aqui.
-            </div>
-            <ol id="clips-list" class="clips-list"></ol>
-            <div class="export-row">
-              <div>
-                <strong>Pronto para montar o vídeo?</strong>
-                <p>Os trechos serão unidos em um MP4.</p>
-              </div>
-              <div class="export-actions">
+          <div class="sidebar-column">
+            <aside class="clips-sidebar" aria-label="Lances selecionados">
+              <div class="clips-header">
+                <div>
+                  <p class="eyebrow">INTERVALOS SELECIONADOS</p>
+                  <h3>
+                    Lances <span id="clip-count" class="count-pill">0</span>
+                  </h3>
+                </div>
                 <label class="margin-control"
-                  >Resolução da saída
-                  <select id="resolution">
-                    <option value="480">480p</option>
-                    <option value="720">720p</option>
-                    <option value="1080">1080p</option>
-                    <option value="original" selected>Original</option>
-                  </select></label
+                  >Margem de corte
+                  <input
+                    id="margin"
+                    type="number"
+                    min="0"
+                    max="15"
+                    step="0.5"
+                    value="3"
+                  />
+                  s</label
                 >
-                <button id="export-button" class="button primary" disabled>
-                  Exportar vídeo <span>→</span>
-                </button>
               </div>
-            </div>
-            <div id="export-status" class="status" aria-live="polite"></div>
-          </aside>
+              <div id="empty-clips" class="empty-state">
+                Os lances marcados aparecerão aqui.
+              </div>
+              <ol id="clips-list" class="clips-list"></ol>
+              <div class="export-row">
+                <div class="export-info">
+                  <strong>Pronto para montar o vídeo?</strong>
+                  <!-- <p>Os trechos serão unidos em um MP4.</p> -->
+                  <label class="margin-control export-resolution-control"
+                    >Resolução da saída
+                    <select id="resolution">
+                      <option value="480">480p</option>
+                      <option value="720">720p</option>
+                      <option value="1080">1080p</option>
+                      <option value="original" selected>Original</option>
+                    </select></label
+                  >
+                </div>
+                <div class="export-buttons-stack">
+                  <button
+                    id="select-clips-button"
+                    class="button secondary select-clips-btn"
+                    type="button"
+                    disabled
+                  >
+                    Selecionar lances
+                  </button>
+                  <button id="export-button" class="button primary" type="button" disabled>
+                    Exportar vídeo <span>→</span>
+                  </button>
+                </div>
+              </div>
+              <div id="export-status" class="status" aria-live="polite"></div>
+            </aside>
+            <section
+              id="exports-panel"
+              class="exports-panel hidden"
+              aria-label="Vídeos disponíveis para baixar"
+            >
+              <div class="exports-header">
+                <div>
+                  <p class="eyebrow">DISPONÍVEIS PARA BAIXAR</p>
+                  <h3>
+                    Últimas 72 horas
+                    <span id="exports-count" class="count-pill">0</span>
+                  </h3>
+                </div>
+              </div>
+              <ol id="exports-list" class="exports-list"></ol>
+            </section>
+          </div>
         </section>
         <footer>
           <div class="footer-tools">

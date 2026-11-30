@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -60,6 +61,7 @@ app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024 * 1024
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
 active_media: dict[str, Path] = {}
+media_names: dict[str, str] = {}
 # Vídeos baixados do YouTube: guarda o link e a maior altura disponível, para a exportação
 # poder baixar de novo só os trechos marcados em qualidade maior que a de edição (480p).
 media_sources: dict[str, dict] = {}
@@ -72,6 +74,7 @@ ADD_OUTRO = True
 OUTRO_FILE = RESOURCE_DIR / "static" / "videos" / "outro.mp4"
 # Duração (em segundos) da transição para preto no fim do último lance, antes do encerramento.
 OUTRO_FADE_SECONDS = 0.5
+EXPORT_RETENTION_SECONDS = 72 * 60 * 60  # janela de 72h exibida em "Disponíveis para baixar"
 
 
 def run(command: list[str], *, timeout: int | None = None) -> subprocess.CompletedProcess:
@@ -322,6 +325,31 @@ def best_available_height(info_files, fallback: int) -> int:
     return min(max(heights + [fallback]), MAX_REMOTE_HEIGHT)
 
 
+def read_youtube_title(info_files) -> str | None:
+    """Extrai o título original do vídeo a partir do .info.json do yt-dlp, se disponível."""
+    for info_file in info_files:
+        try:
+            data = json.loads(info_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        title = str(data.get("title") or "").strip()
+        if title:
+            return title
+    return None
+
+
+def export_filename_prefix(raw_name: str | None, fallback_path: Path | None = None) -> str:
+    """Gera um prefixo ASCII seguro baseado no nome do vídeo original para o arquivo exportado."""
+    source = (raw_name or "").strip()
+    if source.lower().endswith((".mp4", ".webm", ".mkv", ".mov", ".avi")):
+        source = Path(source).stem
+    if not source and fallback_path is not None:
+        source = fallback_path.stem
+    ascii_text = unicodedata.normalize("NFKD", source).encode("ascii", "ignore").decode("ascii")
+    safe = secure_filename(ascii_text).strip("._-")[:60].rstrip("._-")
+    return safe or "video"
+
+
 def download_sections(job_id: str, url: str, plan: list[tuple[int, float, float]], height: int,
                       work_dir: Path, cookies_browser: str = "") -> dict[int, Path]:
     """Baixa do YouTube só os trechos do plano, em até `height` p. Devolve {índice do lance: arquivo}."""
@@ -372,8 +400,11 @@ def download_worker(job_id: str, url: str, cookies_browser: str = "") -> None:
         if not video:
             raise RuntimeError("O download terminou, mas não encontrei o arquivo de vídeo.")
         info = probe(video)
-        max_height = best_available_height(MEDIA_DIR.glob(f"download-{job_id}-*.info.json"), int(info.get("height") or 0))
+        info_files = list(MEDIA_DIR.glob(f"download-{job_id}-*.info.json"))
+        max_height = best_available_height(info_files, int(info.get("height") or 0))
+        yt_title = read_youtube_title(info_files)
         active_media[job_id] = video
+        media_names[job_id] = yt_title or video.stem
         media_sources[job_id] = {"url": url, "max_height": max_height, "cookies": cookies_browser}
         finish_job(job_id, status="done", message="Vídeo baixado e pronto para marcar.", media_id=job_id,
                    name=video.name, max_height=max_height, **info)
@@ -413,6 +444,7 @@ def open_path():
         return jsonify(error=f"Não consegui abrir esse vídeo: {exc}"), 400
     media_id = uuid.uuid4().hex
     active_media[media_id] = path
+    media_names[media_id] = path.stem
     return jsonify(media_id=media_id, name=path.name, **info)
 
 
@@ -444,6 +476,63 @@ def update_ytdlp():
     return jsonify(job_id=job_id), 202
 
 
+def active_export_job_ids() -> set[str]:
+    with jobs_lock:
+        return {
+            job["id"]
+            for job in jobs.values()
+            if job.get("kind") == "export" and job.get("status") == "processing"
+        }
+
+
+def is_busy_export_file(filename: str, busy_job_ids: set[str] | None = None) -> bool:
+    ids = active_export_job_ids() if busy_job_ids is None else busy_job_ids
+    if not ids:
+        return False
+    lower = filename.lower()
+    for job_id in ids:
+        short = job_id[:8].lower()
+        if lower == f"lances-{short}.mp4" or lower.endswith(f"-{short}.mp4"):
+            return True
+    return False
+
+
+def list_recent_exports(*, now: float | None = None,
+                        max_age_seconds: int = EXPORT_RETENTION_SECONDS) -> list[dict]:
+    """Lista os vídeos exportados nas últimas 72h, do mais antigo para o mais recente."""
+    ref_now = time.time() if now is None else float(now)
+    cutoff = ref_now - max_age_seconds
+    busy_ids = active_export_job_ids()
+    if not EXPORT_DIR.is_dir():
+        return []
+    entries: list[tuple[float, str, dict]] = []
+    for item in EXPORT_DIR.iterdir():
+        if not item.is_file() or item.suffix.lower() != ".mp4":
+            continue
+        if is_busy_export_file(item.name, busy_ids):
+            continue
+        try:
+            stat = item.stat()
+        except OSError:
+            continue
+        if stat.st_mtime < cutoff:
+            continue
+        entries.append((
+            stat.st_mtime,
+            item.name,
+            {
+                "name": item.name,
+                "size_bytes": stat.st_size,
+                "size": format_size(stat.st_size),
+                "created_at": round(stat.st_mtime, 3),
+                "expires_at": round(stat.st_mtime + max_age_seconds, 3),
+                "download_url": f"/api/exports/{item.name}",
+            },
+        ))
+    entries.sort(key=lambda row: (row[0], row[1]))
+    return [row[2] for row in entries]
+
+
 @app.post("/api/cleanup")
 def cleanup():
     """Apaga temporários, vídeos baixados (menos o que está aberto) e vídeos exportados."""
@@ -452,7 +541,6 @@ def cleanup():
         running = [job for job in jobs.values() if job.get("status") == "processing"]
     busy_prefixes = tuple(f"download-{job['id']}-" for job in running if job["kind"] == "download")
     busy_dirs = {job["id"] for job in running if job["kind"] == "export"}
-    busy_exports = tuple(f"lances-{job_id[:8]}" for job_id in busy_dirs)  # exportação em andamento
     freed = removed = 0
 
     def delete(item: Path) -> None:
@@ -476,9 +564,10 @@ def cleanup():
         for media_id, path in list(active_media.items()):
             if path == item:
                 active_media.pop(media_id, None)
+                media_names.pop(media_id, None)
                 media_sources.pop(media_id, None)
     for item in list(EXPORT_DIR.iterdir()):
-        if busy_exports and item.name.startswith(busy_exports):
+        if is_busy_export_file(item.name, busy_dirs):
             continue
         delete(item)
     return jsonify(removed=removed, freed=format_size(freed))
@@ -502,6 +591,7 @@ def upload():
         return jsonify(error=f"Não consegui abrir esse vídeo: {exc}"), 400
     media_id = uuid.uuid4().hex
     active_media[media_id] = path
+    media_names[media_id] = Path(uploaded.filename).stem
     return jsonify(media_id=media_id, name=path.name, **info)
 
 
@@ -607,7 +697,8 @@ def run_ffmpeg(command: list[str], *, job_id: str, content_seconds: float, base_
 
 
 def export_worker(job_id: str, media_path: Path, segments: list[dict], margin: float,
-                  resolution: str = "original", source: dict | None = None) -> None:
+                  resolution: str = "original", source: dict | None = None,
+                  source_name: str | None = None) -> None:
     work_dir = TEMP_DIR / job_id
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -685,7 +776,9 @@ def export_worker(job_id: str, media_path: Path, segments: list[dict], margin: f
         concat_started = time.perf_counter()
         list_file = work_dir / "concat.txt"
         list_file.write_text("".join(f"file '{path.name}'\n" for path in segment_paths), encoding="utf-8")
-        output = EXPORT_DIR / f"lances-{job_id[:8]}.mp4"
+        stamp = time.strftime("%Y%m%d-%H%M")
+        prefix = export_filename_prefix(source_name, media_path)
+        output = EXPORT_DIR / f"{prefix}-{stamp}-{job_id[:8]}.mp4"
         finish_job(job_id, message="Juntando os lances…", progress=95)
         run([
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
@@ -733,7 +826,12 @@ def export():
     except (KeyError, TypeError, ValueError) as exc:
         return jsonify(error=f"Intervalos inválidos: {exc}"), 400
     job_id = add_job("export")
-    threading.Thread(target=export_worker, args=(job_id, path, normalized, margin, resolution, media_sources.get(media_id)), daemon=True).start()
+    orig_name = media_names.get(media_id) or path.stem
+    threading.Thread(
+        target=export_worker,
+        args=(job_id, path, normalized, margin, resolution, media_sources.get(media_id), orig_name),
+        daemon=True,
+    ).start()
     return jsonify(job_id=job_id), 202
 
 
@@ -888,13 +986,44 @@ def suggest_plays():
     return jsonify(job_id=job_id), 202
 
 
+@app.get("/api/exports")
+def list_exports():
+    return jsonify(exports=list_recent_exports())
+
+
+def _resolve_export_file(filename: str) -> Path | None:
+    safe_name = secure_filename(filename)
+    if not safe_name or safe_name != filename or Path(safe_name).suffix.lower() != ".mp4":
+        return None
+    resolved_dir = EXPORT_DIR.resolve()
+    candidate = (EXPORT_DIR / safe_name).resolve()
+    if candidate.parent != resolved_dir:
+        return None
+    return candidate
+
+
 @app.get("/api/exports/<filename>")
 def exported(filename: str):
-    safe_name = secure_filename(filename)
-    path = EXPORT_DIR / safe_name
-    if not path.exists():
+    path = _resolve_export_file(filename)
+    if path is None or not path.is_file():
         return jsonify(error="Arquivo exportado não encontrado."), 404
-    return send_file(path, as_attachment=True, download_name=safe_name)
+    return send_file(path, as_attachment=True, download_name=path.name)
+
+
+@app.delete("/api/exports/<filename>")
+def delete_exported(filename: str):
+    path = _resolve_export_file(filename)
+    if path is None:
+        return jsonify(error="Nome de arquivo inválido."), 400
+    if is_busy_export_file(path.name):
+        return jsonify(error="Este vídeo ainda está sendo processado na exportação."), 409
+    if not path.is_file():
+        return jsonify(error="Arquivo exportado não encontrado."), 404
+    try:
+        path.unlink()
+    except OSError as exc:
+        return jsonify(error=f"Não consegui apagar o arquivo: {exc}"), 500
+    return jsonify(deleted=path.name, exports=list_recent_exports())
 
 
 @app.errorhandler(413)

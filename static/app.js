@@ -6,6 +6,27 @@ const CLIP_MIN_DURATION_SECONDS = 0.5;
 let mediaId = null;
 let mediaDuration = 0;
 let clips = [];
+let nextClipId = 1;
+let hasCustomClipOrder = false;
+let selectionMode = false;
+let selectedClipIds = new Set();
+let exportingClipIds = new Set();
+let renamingClipId = null;
+let activeReorder = null;
+let recentExports = [];
+let exportStatusTimer = null;
+
+function clearExportStatusTimer() {
+  if (exportStatusTimer !== null) {
+    clearTimeout(exportStatusTimer);
+    exportStatusTimer = null;
+  }
+  const el = $("#export-status");
+  if (el) {
+    el.classList.remove("export-ready-toast");
+    el.removeAttribute("title");
+  }
+}
 let pendingStart = null;
 let pendingMarkTarget = null;
 let markingMode = "clip";
@@ -20,6 +41,55 @@ let editWinEnd = 0;
 let editDraftStart = 0;
 let editDraftEnd = 0;
 let activeTrimDrag = null;
+
+function createClip({ start, end, auto = false, name = null }) {
+  const cleanName = typeof name === "string" ? name.trim() : "";
+  return {
+    id: nextClipId++,
+    start: Number(start),
+    end: Number(end),
+    auto: Boolean(auto),
+    name: cleanName || null,
+  };
+}
+
+function clipDisplayName(clip, index) {
+  const custom = clip && typeof clip.name === "string" ? clip.name.trim() : "";
+  return custom || `Lance ${String(index + 1).padStart(2, "0")}`;
+}
+
+function sortClipsIfDefault(list = clips) {
+  if (!hasCustomClipOrder) {
+    list.sort((a, b) => a.start - b.start);
+  }
+  return list;
+}
+
+function reorderClipsList(list, fromIndex, toIndex) {
+  if (
+    fromIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex < 0 ||
+    toIndex >= list.length ||
+    fromIndex === toIndex
+  ) {
+    return false;
+  }
+  const [moved] = list.splice(fromIndex, 1);
+  list.splice(toIndex, 0, moved);
+  return true;
+}
+
+function resolveClipsToExport(allClips, isSelectionMode, selectedIds) {
+  if (isSelectionMode) {
+    return allClips.filter((clip) => selectedIds.has(clip.id));
+  }
+  return [...allClips];
+}
+
+function isClipLockedForExport(clip, lockedIds = exportingClipIds) {
+  return Boolean(clip && lockedIds.has(clip.id));
+}
 
 function formatTime(seconds) {
   const value = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -109,6 +179,11 @@ function enterEditor(data) {
   mediaId = data.media_id;
   mediaDuration = Number(data.duration) || 0;
   clips = [];
+  hasCustomClipOrder = false;
+  selectionMode = false;
+  selectedClipIds.clear();
+  renamingClipId = null;
+  activeReorder = null;
   pendingStart = null;
   pendingMarkTarget = null;
   markingMode = "clip";
@@ -135,6 +210,7 @@ function enterEditor(data) {
   renderClips();
   renderAnalysisPeriods();
   updateMarkingMode();
+  refreshExports();
   $("#editor").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -290,15 +366,17 @@ function markEnd() {
     autoResult = null;
     renderAnalysisPeriods();
   } else {
-    clips.push({ start: pendingStart, end });
-    clips.sort((a, b) => a.start - b.start);
+    clips.push(createClip({ start: pendingStart, end }));
+    sortClipsIfDefault();
     renderClips();
   }
   pendingStart = null;
   pendingMarkTarget = null;
   $("#pending-text").textContent = "Nenhum início marcado";
   $(".pending-dot").classList.remove("active");
-  setStatus($("#export-status"), "", "");
+  if ($("#export-status").classList.contains("error")) {
+    setStatus($("#export-status"), "", "");
+  }
 }
 $("#mark-start").addEventListener("click", markStart);
 $("#mark-end").addEventListener("click", markEnd);
@@ -428,6 +506,18 @@ function createCloseIcon() {
   return createSvgIcon("M4 4l8 8M12 4l-8 8");
 }
 
+function createReorderIcon() {
+  return createSvgIcon("M2.5 3.5h11M2.5 6.5h11M2.5 9.5h11M2.5 12.5h11");
+}
+
+function createDownloadIcon() {
+  return createSvgIcon("M8 2.5v7.5M5 7.2l3 3 3-3M3 12.8h10");
+}
+
+function createTrashIcon() {
+  return createSvgIcon("M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5");
+}
+
 function renderClipTrimUI() {
   if (!editingClip) return;
   const span = Math.max(0.01, editWinEnd - editWinStart);
@@ -479,7 +569,7 @@ function seekClipEditor(targetTime) {
 }
 
 function openClipEditor(clip) {
-  if (!mediaId) return;
+  if (!mediaId || isClipLockedForExport(clip)) return;
   if (!player.paused) player.pause();
   setPickingShirt(false);
   editingClip = clip;
@@ -499,8 +589,7 @@ function openClipEditor(clip) {
   setMarkingCollapsed(true);
   $("#clip-editor-panel").classList.remove("hidden");
   const idx = clips.indexOf(clip);
-  $("#clip-editor-title").textContent =
-    `Editar Lance ${String(idx + 1).padStart(2, "0")}`;
+  $("#clip-editor-title").textContent = `Editar ${clipDisplayName(clip, Math.max(0, idx))}`;
 
   if (clipEditorPlayer.dataset.mediaId !== String(mediaId)) {
     clipEditorPlayer.dataset.mediaId = String(mediaId);
@@ -542,15 +631,157 @@ function toggleClipEditorPlay() {
   }
 }
 
+function updateExportButtonsUI() {
+  const selectBtn = $("#select-clips-button");
+  const exportBtn = $("#export-button");
+  if (!selectBtn || !exportBtn) return;
+
+  selectBtn.disabled = busy || (clips.length === 0 && !selectionMode);
+  selectBtn.textContent = selectionMode
+    ? "Cancelar seleção"
+    : "Selecionar lances";
+  selectBtn.classList.toggle("active", selectionMode);
+
+  if (busy) {
+    exportBtn.disabled = true;
+    exportBtn.textContent = "Montando…";
+  } else if (selectionMode) {
+    exportBtn.innerHTML = "Exportar separadamente <span>→</span>";
+    exportBtn.disabled = selectedClipIds.size === 0;
+  } else {
+    exportBtn.innerHTML = "Exportar vídeo <span>→</span>";
+    exportBtn.disabled = clips.length === 0;
+  }
+}
+
+function clearDropIndicators(listEl) {
+  listEl
+    .querySelectorAll(".drop-before, .drop-after")
+    .forEach((el) => el.classList.remove("drop-before", "drop-after"));
+}
+
+function computeDropTargetFromPointer(listEl, fromIndex, clientY) {
+  const items = [...listEl.querySelectorAll(".clip-item")];
+  if (items.length < 2) return { toIndex: fromIndex, indicatorEl: null, pos: null };
+
+  const listRect = listEl.getBoundingClientRect();
+  if (clientY < listRect.top + 26) {
+    listEl.scrollTop -= 10;
+  } else if (clientY > listRect.bottom - 26) {
+    listEl.scrollTop += 10;
+  }
+
+  let insertSlot = items.length;
+  for (let i = 0; i < items.length; i += 1) {
+    const rect = items[i].getBoundingClientRect();
+    if (clientY < rect.top + rect.height / 2) {
+      insertSlot = i;
+      break;
+    }
+  }
+  const toIndex = insertSlot > fromIndex ? insertSlot - 1 : insertSlot;
+  if (toIndex === fromIndex) {
+    return { toIndex: fromIndex, indicatorEl: null, pos: null };
+  }
+  if (insertSlot < items.length) {
+    return { toIndex, indicatorEl: items[insertSlot], pos: "drop-before" };
+  }
+  return { toIndex, indicatorEl: items[items.length - 1], pos: "drop-after" };
+}
+
+function attachReorderHandlers(handle, item, clip, index, listEl) {
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || clips.length < 2) return;
+    if (renamingClipId !== null) {
+      renamingClipId = null;
+      renderClips();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    activeReorder = {
+      clipId: clip.id,
+      fromIndex: index,
+      toIndex: index,
+      pointerId: event.pointerId,
+    };
+    item.classList.add("reordering");
+    handle.setPointerCapture(event.pointerId);
+  });
+
+  handle.addEventListener("pointermove", (event) => {
+    if (!activeReorder || activeReorder.pointerId !== event.pointerId) return;
+    clearDropIndicators(listEl);
+    const { toIndex, indicatorEl, pos } = computeDropTargetFromPointer(
+      listEl,
+      activeReorder.fromIndex,
+      event.clientY,
+    );
+    activeReorder.toIndex = toIndex;
+    if (indicatorEl && pos) indicatorEl.classList.add(pos);
+  });
+
+  const finishReorder = (event, cancelled) => {
+    if (!activeReorder || activeReorder.pointerId !== event.pointerId) return;
+    const { fromIndex, toIndex } = activeReorder;
+    activeReorder = null;
+    item.classList.remove("reordering");
+    clearDropIndicators(listEl);
+    if (!cancelled && reorderClipsList(clips, fromIndex, toIndex)) {
+      hasCustomClipOrder = true;
+      if (editingClip) {
+        const editIdx = clips.indexOf(editingClip);
+        $("#clip-editor-title").textContent =
+          `Editar ${clipDisplayName(editingClip, Math.max(0, editIdx))}`;
+      }
+      renderClips();
+    }
+  };
+
+  handle.addEventListener("pointerup", (e) => finishReorder(e, false));
+  handle.addEventListener("pointercancel", (e) => finishReorder(e, true));
+}
+
 function renderClips() {
   const list = $("#clips-list");
   list.replaceChildren();
   $("#clip-count").textContent = clips.length;
   $("#empty-clips").classList.toggle("hidden", clips.length > 0);
+  let inputToFocus = null;
+
   clips.forEach((clip, index) => {
+    const displayName = clipDisplayName(clip, index);
+    const locked = isClipLockedForExport(clip);
     const item = document.createElement("li");
-    item.className = clip === editingClip ? "clip-item editing" : "clip-item";
+    item.className = "clip-item";
+    if (clip === editingClip) item.classList.add("editing");
+    if (locked) item.classList.add("exporting-locked");
+
+    if (selectionMode) {
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "clip-select-checkbox";
+      checkbox.checked = selectedClipIds.has(clip.id);
+      checkbox.title = "Selecionar este lance para exportar separadamente";
+      checkbox.setAttribute("aria-label", `Selecionar ${displayName}`);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) selectedClipIds.add(clip.id);
+        else selectedClipIds.delete(clip.id);
+        updateExportButtonsUI();
+      });
+      item.append(checkbox);
+    }
+
+    const dragHandle = document.createElement("button");
+    dragHandle.type = "button";
+    dragHandle.className = "clip-drag-handle";
+    dragHandle.title = "Clique e segure para reordenar este lance";
+    dragHandle.setAttribute("aria-label", `Reordenar ${displayName}`);
+    dragHandle.append(createReorderIcon());
+    attachReorderHandlers(dragHandle, item, clip, index, list);
+
     const play = document.createElement("button");
+    play.type = "button";
     play.className = "clip-play";
     play.textContent = "▶";
     play.title = "Reproduzir este intervalo";
@@ -565,13 +796,62 @@ function renderClips() {
       player.currentTime = clip.start;
       player.play();
     });
-    const label = document.createElement("span");
-    label.className = "clip-label";
-    label.textContent = `Lance ${String(index + 1).padStart(2, "0")}`;
+
+    let labelEl;
+    if (renamingClipId === clip.id) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "clip-label-input";
+      input.maxLength = 80;
+      input.value = displayName;
+      input.setAttribute("aria-label", "Novo nome do lance");
+      let committed = false;
+      const finishRename = (save) => {
+        if (committed) return;
+        committed = true;
+        if (save) {
+          const trimmed = input.value.trim();
+          clip.name = trimmed || null;
+        }
+        renamingClipId = null;
+        if (editingClip === clip) {
+          $("#clip-editor-title").textContent =
+            `Editar ${clipDisplayName(clip, clips.indexOf(clip))}`;
+        }
+        renderClips();
+      };
+      input.addEventListener("keydown", (event) => {
+        event.stopPropagation();
+        if (event.key === "Enter") {
+          event.preventDefault();
+          finishRename(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finishRename(false);
+        }
+      });
+      input.addEventListener("keyup", (event) => event.stopPropagation());
+      input.addEventListener("blur", () => finishRename(true));
+      labelEl = input;
+      inputToFocus = input;
+    } else {
+      const label = document.createElement("span");
+      label.className = "clip-label";
+      label.textContent = displayName;
+      label.title = `${displayName} (clique para editar o nome)`;
+      label.addEventListener("click", (event) => {
+        event.stopPropagation();
+        renamingClipId = clip.id;
+        renderClips();
+      });
+      labelEl = label;
+    }
+
     const tag = document.createElement("span");
     tag.className = "clip-tag";
     tag.textContent = "sugerido";
     tag.hidden = !clip.auto;
+
     const time = document.createElement("span");
     time.className = "clip-time";
     time.textContent = `${formatTime(clip.start)} — ${formatTime(clip.end)} · ${formatTime(clip.end - clip.start)}`;
@@ -582,21 +862,34 @@ function renderClips() {
     const edit = document.createElement("button");
     edit.type = "button";
     edit.className = "clip-icon-btn clip-edit";
-    edit.title = "Editar início e fim deste lance";
-    edit.setAttribute("aria-label", `Editar Lance ${String(index + 1).padStart(2, "0")}`);
+    edit.disabled = locked;
+    edit.title = locked
+      ? "Este lance está sendo exportado no momento"
+      : "Editar início e fim deste lance";
+    edit.setAttribute("aria-label", `Editar ${displayName}`);
     edit.append(createPencilIcon());
     edit.addEventListener("click", () => {
+      if (locked) return;
       openClipEditor(clip);
     });
 
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "clip-icon-btn clip-delete";
-    remove.title = "Remover este lance";
-    remove.setAttribute("aria-label", `Remover Lance ${String(index + 1).padStart(2, "0")}`);
+    remove.disabled = locked;
+    remove.title = locked
+      ? "Este lance está sendo exportado no momento"
+      : "Remover este lance";
+    remove.setAttribute("aria-label", `Remover ${displayName}`);
     remove.append(createCloseIcon());
     remove.addEventListener("click", () => {
+      if (locked) return;
       const removed = clips.splice(index, 1)[0];
+      selectedClipIds.delete(removed.id);
+      if (clips.length === 0 && selectionMode) {
+        selectionMode = false;
+        selectedClipIds.clear();
+      }
       if (removed === editingClip) {
         closeClipEditor();
         return;
@@ -604,7 +897,9 @@ function renderClips() {
       if (editingClip) {
         const knownDuration =
           mediaDuration ||
-          (Number.isFinite(player.duration) ? player.duration : editingClip.end + 30);
+          (Number.isFinite(player.duration)
+            ? player.duration
+            : editingClip.end + 30);
         const win = computeClipEditWindow(clips, editingClip, knownDuration);
         editWinStart = win.winStart;
         editWinEnd = win.winEnd;
@@ -616,10 +911,17 @@ function renderClips() {
     });
 
     actions.append(edit, remove);
-    item.append(play, label, tag, time, actions);
+    item.append(dragHandle, play, labelEl, tag, time, actions);
     list.append(item);
   });
-  $("#export-button").disabled = clips.length === 0 || busy;
+
+  if (inputToFocus) {
+    queueMicrotask(() => {
+      inputToFocus.focus();
+      inputToFocus.select();
+    });
+  }
+  updateExportButtonsUI();
 }
 
 clipEditorPlayer.addEventListener("click", toggleClipEditorPlay);
@@ -748,7 +1050,7 @@ $("#clip-editor-confirm").addEventListener("click", () => {
   if (!editingClip) return;
   editingClip.start = Number(editDraftStart.toFixed(2));
   editingClip.end = Number(editDraftEnd.toFixed(2));
-  clips.sort((a, b) => a.start - b.start);
+  sortClipsIfDefault();
   closeClipEditor();
 });
 
@@ -781,6 +1083,12 @@ function isShortcutInput(target) {
 
 function handlePlayerShortcut(event) {
   if (!mediaId) return;
+  if (
+    event.target instanceof Element &&
+    event.target.closest(".clip-label-input")
+  ) {
+    return;
+  }
   if (editingClip) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -869,11 +1177,120 @@ async function pollJob(jobId, onProgress, onDone) {
   }
 }
 
+function renderExports() {
+  const panel = $("#exports-panel");
+  const list = $("#exports-list");
+  if (!panel || !list) return;
+  list.replaceChildren();
+  $("#exports-count").textContent = recentExports.length;
+  panel.classList.toggle("hidden", recentExports.length === 0);
+
+  recentExports.forEach((exp, index) => {
+    const item = document.createElement("li");
+    item.className = "export-item";
+
+    const num = document.createElement("span");
+    num.className = "export-index";
+    num.textContent = String(index + 1);
+
+    const name = document.createElement("span");
+    name.className = "export-name";
+    name.textContent = exp.name;
+    name.title = exp.name;
+
+    const size = document.createElement("span");
+    size.className = "export-size";
+    size.textContent = exp.size;
+
+    const actions = document.createElement("div");
+    actions.className = "export-item-actions";
+
+    const downloadLink = document.createElement("a");
+    downloadLink.className = "clip-icon-btn export-download";
+    downloadLink.href = exp.download_url;
+    downloadLink.download = exp.name;
+    downloadLink.title = `Baixar ${exp.name}`;
+    downloadLink.setAttribute("aria-label", `Baixar ${exp.name}`);
+    downloadLink.append(createDownloadIcon());
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "clip-icon-btn clip-delete";
+    removeBtn.title = `Excluir ${exp.name}`;
+    removeBtn.setAttribute("aria-label", `Excluir ${exp.name}`);
+    removeBtn.append(createTrashIcon());
+    removeBtn.addEventListener("click", async () => {
+      const confirmed = window.confirm(
+        `Deseja apagar "${exp.name}" permanentemente da pasta de exportações?`,
+      );
+      if (!confirmed) return;
+      removeBtn.disabled = true;
+      try {
+        const data = await readError(
+          await fetch(`/api/exports/${encodeURIComponent(exp.name)}`, {
+            method: "DELETE",
+          }),
+        );
+        recentExports = data.exports || [];
+        renderExports();
+        refreshMaintenance();
+      } catch (error) {
+        clearExportStatusTimer();
+        setStatus($("#export-status"), error.message, "error");
+        removeBtn.disabled = false;
+      }
+    });
+
+    actions.append(downloadLink, removeBtn);
+    item.append(num, name, size, actions);
+    list.append(item);
+  });
+}
+
+async function refreshExports() {
+  try {
+    const data = await readError(await fetch("/api/exports"));
+    recentExports = data.exports || [];
+    renderExports();
+  } catch {
+    // Mantém o estado visual atual caso a leitura falhe pontualmente
+  }
+}
+
+$("#select-clips-button").addEventListener("click", (event) => {
+  if (busy) return;
+  if (selectionMode) {
+    selectionMode = false;
+    selectedClipIds.clear();
+  } else {
+    selectionMode = true;
+    selectedClipIds.clear();
+  }
+  renderClips();
+  event.currentTarget.blur();
+});
+
 $("#export-button").addEventListener("click", async () => {
+  const targetClips = resolveClipsToExport(
+    clips,
+    selectionMode,
+    selectedClipIds,
+  );
+  if (!targetClips.length || busy) return;
+
+  if (editingClip && targetClips.some((clip) => clip.id === editingClip.id)) {
+    closeClipEditor();
+  }
+  const segmentsPayload = targetClips.map((clip) => ({
+    start: clip.start,
+    end: clip.end,
+  }));
+  exportingClipIds = new Set(targetClips.map((clip) => clip.id));
+  selectionMode = false;
+  selectedClipIds.clear();
   busy = true;
   renderClips();
-  const button = $("#export-button");
-  button.textContent = "Montando…";
+  clearExportStatusTimer();
   setStatus($("#export-status"), "Preparando os cortes no FFmpeg…", "working");
   try {
     const { job_id } = await readError(
@@ -882,7 +1299,7 @@ $("#export-button").addEventListener("click", async () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           media_id: mediaId,
-          segments: clips,
+          segments: segmentsPayload,
           margin: $("#margin").value,
           resolution: $("#resolution").value,
         }),
@@ -890,27 +1307,39 @@ $("#export-button").addEventListener("click", async () => {
     );
     await pollJob(
       job_id,
-      (job) =>
+      (job) => {
+        clearExportStatusTimer();
         setStatus(
           $("#export-status"),
           job.message,
           job.status === "error" ? "error" : "working",
-        ),
-      (job) => {
-        const link = document.createElement("a");
-        link.href = job.download_url;
-        link.className = "download-result";
-        link.textContent = `Baixar ${job.name}`;
-        setStatus($("#export-status"), "", "success");
-        $("#export-status").append("Vídeo final pronto. ", link);
+        );
+      },
+      async (job) => {
+        clearExportStatusTimer();
+        const statusEl = $("#export-status");
+        const msg = `Vídeo "${job.name}" pronto e disponível para baixar abaixo.`;
+        setStatus(statusEl, msg, "success export-ready-toast");
+        statusEl.title = msg;
+        exportStatusTimer = setTimeout(() => {
+          exportStatusTimer = null;
+          if (!busy && statusEl.classList.contains("export-ready-toast")) {
+            setStatus(statusEl, "", "");
+            statusEl.removeAttribute("title");
+          }
+        }, 3000);
+        await refreshExports();
       },
     );
   } catch (error) {
+    clearExportStatusTimer();
     setStatus($("#export-status"), error.message, "error");
   } finally {
     busy = false;
-    button.innerHTML = "Exportar vídeo <span>→</span>";
+    exportingClipIds.clear();
     renderClips();
+    refreshExports();
+    refreshMaintenance();
   }
 });
 
@@ -1055,10 +1484,10 @@ function addSuggestedClips(kind, suggestions) {
     // Não repete um trecho que já está na lista (por exemplo, ao pedir a sugestão duas vezes).
     if (clips.some((clip) => clip.start < item.end && item.start < clip.end))
       continue;
-    clips.push({ start: item.start, end: item.end, auto: true });
+    clips.push(createClip({ start: item.start, end: item.end, auto: true }));
     added += 1;
   }
-  clips.sort((a, b) => a.start - b.start);
+  sortClipsIfDefault();
   renderClips();
   return added;
 }
@@ -1189,6 +1618,11 @@ $("#change-video").addEventListener("click", () => {
   mediaId = null;
   mediaDuration = 0;
   clips = [];
+  hasCustomClipOrder = false;
+  selectionMode = false;
+  selectedClipIds.clear();
+  renamingClipId = null;
+  activeReorder = null;
   closeClipEditor();
   resetPendingMark();
   markingMode = "clip";
@@ -1270,7 +1704,9 @@ $("#cleanup").addEventListener("click", (event) => {
       `Limpeza concluída: ${result.removed} item(ns), ${result.freed} liberados.`,
       "success",
     );
+    await refreshExports();
   });
 });
 
 refreshMaintenance();
+refreshExports();
