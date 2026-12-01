@@ -28,9 +28,9 @@ O sucesso do projeto é medido por tempo economizado e por lances que não ficam
 
 O usuário passa por sete etapas em linha reta, e só as duas últimas mudam entre o MVP e a versão automática.
 
-1. **Entrada:** cola o link do vídeo ou envia o arquivo.
-2. **Escolha:** seleciona se quer lances de ataque ou de defesa e informa a cor da camisa do seu time.
-3. **Lado de ataque:** indica para qual lado da quadra, direita ou esquerda, o time ataca no 1º tempo. O programa inverte esse lado no 2º tempo. Como a transmissão continua durante o intervalo de cerca de 10 minutos, o usuário também marca em que ponto do vídeo o 2º tempo começa.
+1. **Entrada:** cola o link do vídeo ou envia/abre o arquivo local (pelo seletor nativo sem copiar no app empacotado).
+2. **Escolha:** seleciona se quer lances de ataque ou de defesa e informa a cor da camisa do seu time (no seletor ou clicando diretamente nos jogadores na imagem).
+3. **Alinhamento automático de quadra e períodos opcionais:** o programa infere automaticamente de qual lado está o gol ao longo da partida (incluindo inversão no intervalo entre tempos e quadras bicolores). Quando o vídeo tem mais de um jogo ou intervalos longos, o usuário pode opcionalmente delimitar os **Períodos de análise** usando `I` e `O`.
 4. **Download:** o programa baixa o vídeo (ou usa o arquivo enviado) e guarda uma cópia local.
 5. **Identificação e organização dos lances:** no MVP, o usuário marca início e fim de cada lance por atalhos de teclado. Na Fase 2, o programa sugere os lances e o usuário revisa: pode renomear lances clicando sobre o título (ex.: `7 metros - Fulano`), reordenar a lista pela alça de 4 linhas, descartar falsos positivos e ajustar início/fim de lances específicos em `03 / EDIÇÃO DE LANCE` sem inflar a margem de corte global. Lances (com nome e ordem personalizada) e períodos de análise são salvos automaticamente em `markings/` e restaurados ao reabrir o mesmo vídeo.
 6. **Corte e junção (completa ou separada):** o programa recorta todos os lances ou apenas um subconjunto marcado em **Selecionar lances → Exportar separadamente**, respeitando a ordem definida na lista e permitindo continuar usando o app em paralelo (bloqueando apenas edição/exclusão dos lances em exportação).
@@ -64,7 +64,7 @@ O módulo de identificação é o único que muda entre as fases: na Fase 1 é a
 
 ### Armazenamento e caminho para implantação
 
-**MVP local:** o arquivo enviado ou baixado pelo `yt-dlp` fica na pasta `media/` do projeto, na máquina que está executando `python app.py`. O vídeo final é salvo em `exports/`, e as marcações salvas por vídeo (lances, nomes, ordem personalizada e períodos de análise) ficam em `markings/`. Portanto, os arquivos não ficam no computador que apenas abre a interface no navegador; ficam no computador que hospeda o processo Python.
+**MVP local:** quando executado com `python app.py`, os arquivos baixados/enviados ficam em `media/`, as exportações em `exports/` e as marcações salvas em `markings/` dentro da pasta do projeto (no aplicativo empacotado para Windows, esses diretórios ficam em `Videos/Handcut`, ou na pasta configurada em `HANDCUT_DATA_DIR`). Os arquivos ficam sempre na máquina que executa o processo Python, sem servidor externo.
 
 **Conteinerização:** colocar o app em um container facilita empacotar Python, FFmpeg e bibliotecas, mas não transfere o processamento para uma infraestrutura mais potente por si só. O container executa no hardware do host. Arquivos gravados somente na camada interna do container podem desaparecer quando ele for removido; em desenvolvimento, usar um volume ou bind mount para persistir `media/` e `exports/`.
 
@@ -94,7 +94,7 @@ O MVP não precisa de IA: o usuário marca os lances e o programa só corta e ju
 5. Combinar os dois sinais para identificar ataque e defesa do time escolhido.
 6. Suavizar o resultado por período, ignorar trechos menores que 4 segundos e manter a revisão humana obrigatória antes de exportar com o encerramento animado padrão.
 
-**Informação que o usuário precisa dar:** a cor da camisa do seu time e para qual lado ele ataca no 1º tempo (direita ou esquerda). O programa inverte esse lado no 2º tempo e, como a transmissão não para no intervalo de cerca de 10 minutos, o usuário também marca onde o 2º tempo começa no vídeo.
+**Informação que o usuário precisa dar:** a cor da camisa do seu time (via seletor ou amostras clicadas no vídeo) e se deseja sugestões de **ataque** ou **defesa**. Opcionalmente, pode marcar **Períodos de análise** com `I` e `O` para evitar processar jogos que não interessam; o lado do gol e a inversão no 2º tempo são detectados automaticamente.
 
 **Limitações conhecidas:** a virada de posse em contra-ataques rápidos pode ser detectada com atraso, e a câmera às vezes demora para acompanhar a bola. Por isso a revisão humana continua no plano.
 
@@ -107,8 +107,8 @@ Das doze decisões abaixo, três estão decididas, sete são provisórias e duas
 | Decisão | Opções consideradas | Escolha atual | Motivo | Status |
 | --- | --- | --- | --- | --- |
 | Definição de lance | Posse completa; só finalizações | Posse completa | Dá contexto para ver padrões e erros, não só o fim da jogada | Decidida |
-| Identificação do time | Cor da camisa; clicar em um jogador | Cor da camisa | Simples e vale para todos os lances do jogo | Provisória |
-| Lado de ataque em cada tempo | Informado pelo usuário; detectado pelo programa | Usuário indica o lado do 1º tempo; o programa inverte no 2º | Os lados se invertem no 2º tempo; com o lado inicial informado, o programa inverte sozinho e erra menos | Provisória |
+| Identificação do time | Cor da camisa; clicar em um jogador | Seletor de cor ou cliques na camisa no vídeo (em LAB) | Simples, lida com jogos de brilho parecido (amarelo×vermelho, preto×azul) e ignora árbitros/goleiros | Decidida |
+| Lado de ataque em cada tempo | Informado pelo usuário; inferido pelo programa | Inferido automaticamente com estabilizador bicolor (`1A-v2`) | Detecta o gol por piso/jogadores/pan e lida com o intervalo sem exigir entrada manual de lado | Decidida |
 | Plataforma | App local; web | App local | Vídeos grandes e nenhum custo de servidor | Decidida |
 | Linguagem e bibliotecas | Python com yt-dlp, FFmpeg, OpenCV e YOLO; outras stacks | Python com essas bibliotecas | Gratuitas e maduras para vídeo e detecção de pessoas | Decidida |
 | Interface do MVP | Streamlit ou Gradio; player HTML próprio; arquivo de tempos marcados | Flask local, player HTML próprio e janela pywebview | Atalhos de teclado no player exigiram HTML próprio | Decidida |
@@ -116,7 +116,7 @@ Das doze decisões abaixo, três estão decididas, sete são provisórias e duas
 | Margem em cada corte | De 2 a 5 segundos, definida pelo usuário (com ajuste fino por lance em `03 / EDIÇÃO DE LANCE`) | 3 s antes e 3 s depois, configurável | Evita cortar a jogada pela metade; lances pontuais podem ser estendidos ou encurtados individualmente na janela de ±30 s sem inflar o vídeo inteiro | Decidida |
 | Revisão humana na Fase 2 | Obrigatória; opcional | Obrigatória | A detecção vai errar alguns lances, e perder lance é pior que sobrar um | Decidida |
 | Uso dos vídeos baixados | Uso pessoal sem redistribuir; outros usos | Uso pessoal, sem redistribuir | Baixar de plataformas pode violar os termos de uso, e os vídeos costumam estar no YouTube | Em aberto |
-| Formato do vídeo baixado | mp4; webm | mp4 H.264 sem áudio, até 480p para edição/análise e até 1080p na exportação | 480p acelera download e análise; exportação rebaixa/rebaixa só os trechos até 1080p em H.264 | Decidida |
+| Formato do vídeo baixado | mp4; webm | mp4 H.264 sem áudio, até 480p para edição/análise e até 1080p na exportação | 480p acelera download e análise; exportação baixa novamente só os trechos até 1080p em H.264 | Decidida |
 | Formato do vídeo final | mp4; webm; cópia sem reencodar | mp4 H.264, com os cortes reencodados e encerramento animado | Abre em celular, TV e WhatsApp; reencodar garante início exato e duração correta com o encerramento | Decidida |
 
 ## Riscos e mitigações
@@ -139,7 +139,7 @@ A parte legal não é aconselhamento jurídico: vale confirmar com o clube ou a 
 
 ## Perguntas em aberto e próximos passos
 
-O próximo passo concreto é concluir a validação da Fase 2 conforme `.md/Protocolo de Testes Fase 2.md`.
+O próximo passo concreto envolve fechar os itens não técnicos da Etapa D (atribuições legais de redistribuição do FFmpeg/Deno, revisão dos termos de download e avaliação da assinatura digital no Windows) e, em seguida, o empacotamento para macOS (ver [Roadmap de distribuição.md](./Roadmap%20de%20distribui%C3%A7%C3%A3o.md)).
 
 **Perguntas em aberto**
 
@@ -154,4 +154,4 @@ O próximo passo concreto é concluir a validação da Fase 2 conforme `.md/Prot
 - [ X ] Montar o MVP: download, marcação de lances por atalhos e corte e junção com FFmpeg.
 - [ X ] Usar o MVP em um jogo real e medir quanto tempo levou.
 - [ X ] Fechar as decisões em aberto do registro, em especial a interface.
-- [ ] Testar a detecção de jogadores e da direção da câmera nos vídeos da matriz real (ver `Protocolo de Testes Fase 2.md`), para decidir se a Fase 2 é viável.
+- [ X ] Testar a detecção de jogadores e da direção da câmera nos vídeos da matriz real (ver `Protocolo de Testes Fase 2.md`), concluído com 100% PASSA (`YOLOX-s` + `1A-v2`).

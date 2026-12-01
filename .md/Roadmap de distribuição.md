@@ -22,7 +22,7 @@ Quatro decisões estão fechadas, quatro são provisórias e uma depende de test
 
 &#91;embedded content: roadmap · 5 etapas, 4 critérios de avanço\]
 
-A etapa A, em destaque, é o foco agora. As setas mostram a ordem e o critério ao lado de cada etapa precisa ser cumprido antes de começar a seguinte; a etapa E não tem prazo.
+As etapas A, B e C — além da validação técnica da Fase 2 e da persistência local de marcações na etapa E — foram concluídas; o foco atual é fechar os itens finais da etapa D (atribuições legais de FFmpeg/Deno, assinatura digital e revisão dos termos de uso) antes de avançar para a versão macOS na etapa E.
 
 ## Checklist por etapa
 

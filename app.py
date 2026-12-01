@@ -61,8 +61,58 @@ LOG_FILE = DATA_DIR / "handcut.log"
 app = Flask(__name__, template_folder=str(RESOURCE_DIR / "templates"),
             static_folder=str(RESOURCE_DIR / "static"))
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024 * 1024
+ALLOWED_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+def _extract_host_name(host_header: str) -> str:
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):
+        end = host.find("]")
+        return host[:end + 1] if end != -1 else host
+    return host.partition(":")[0]
+
+
+def _is_allowed_local_request() -> bool:
+    """Restringe requisições HTTP ao host local e protege rotas mutantes contra CSRF."""
+    if request.host and _extract_host_name(request.host) not in ALLOWED_LOCAL_HOSTS:
+        return False
+    if request.method not in {"POST", "PUT", "DELETE", "PATCH"}:
+        return True
+    sec_fetch_site = (request.headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if sec_fetch_site and sec_fetch_site not in {"same-origin", "none"}:
+        return False
+    origin = (request.headers.get("Origin") or "").strip()
+    if origin:
+        if origin.lower() == "null":
+            return False
+        parsed = urlparse(origin)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or (parsed.hostname or "").lower() not in {"127.0.0.1", "localhost", "::1"}
+            or parsed.netloc.lower() != request.host.lower()
+        ):
+            return False
+    return True
+
+
+@app.before_request
+def _enforce_local_origin():
+    if not _is_allowed_local_request():
+        return jsonify(error="Origem da requisição não autorizada."), 403
+
+
+@app.after_request
+def _apply_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
+
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
+MAX_COMPLETED_JOBS = 100
+media_lock = threading.Lock()
 active_media: dict[str, Path] = {}
 media_names: dict[str, str] = {}
 # Vídeos baixados do YouTube: guarda o link e a maior altura disponível, para a exportação
@@ -186,13 +236,29 @@ def make_outro_part(job_id: str, reference: Path, work_dir: Path) -> Path | None
 def add_job(kind: str) -> str:
     job_id = uuid.uuid4().hex
     with jobs_lock:
-        jobs[job_id] = {"id": job_id, "kind": kind, "status": "processing", "message": "Preparando…"}
+        jobs[job_id] = {
+            "id": job_id,
+            "kind": kind,
+            "status": "processing",
+            "message": "Preparando…",
+            "created_at": time.monotonic(),
+        }
+        if len(jobs) > MAX_COMPLETED_JOBS:
+            finished_ids = [
+                jid for jid, item in jobs.items()
+                if item.get("status") in {"done", "error"}
+            ]
+            if len(finished_ids) > 50:
+                finished_ids.sort(key=lambda jid: jobs[jid].get("created_at", 0.0))
+                for jid in finished_ids[:-50]:
+                    jobs.pop(jid, None)
     return job_id
 
 
 def finish_job(job_id: str, **values) -> None:
     with jobs_lock:
-        jobs[job_id].update(values)
+        if job_id in jobs:
+            jobs[job_id].update(values)
 
 
 def run_download_command(job_id: str, command: list[str]) -> None:
@@ -516,7 +582,7 @@ def download_sections(job_id: str, url: str, plan: list[tuple[int, float, float]
                "-S", f"vcodec:h264,res:{height}", "-o", output_template]
     for _, start, end in plan:
         command += ["--download-sections", f"*{start:.3f}-{end:.3f}"]
-    run_download_command(job_id, command + [url])
+    run_download_command(job_id, command + ["--", url])
     files = {}
     for path in work_dir.glob("sec-*"):
         if path.suffix.lower() in {".mp4", ".webm", ".mkv"}:
@@ -547,7 +613,7 @@ def download_worker(job_id: str, url: str, cookies_browser: str = "") -> None:
             "--write-info-json", "-f",
             f"bv*[vcodec^=avc1][height<={DOWNLOAD_MAX_HEIGHT}]/bv*[height<={DOWNLOAD_MAX_HEIGHT}]",
             "-S", f"vcodec:h264,res:{DOWNLOAD_MAX_HEIGHT}",
-            "-o", output_template, url,
+            "-o", output_template, "--", url,
         ]
         run_download_command(job_id, command)
         candidates = sorted(MEDIA_DIR.glob(f"download-{job_id}-*"), key=lambda item: item.stat().st_mtime, reverse=True)
@@ -565,9 +631,10 @@ def download_worker(job_id: str, url: str, cookies_browser: str = "") -> None:
             duration=info["duration"],
             youtube_id=yt_id,
         )
-        active_media[job_id] = video
-        media_names[job_id] = yt_title or video.stem
-        media_sources[job_id] = {"url": url, "max_height": max_height, "cookies": cookies_browser}
+        with media_lock:
+            active_media[job_id] = video
+            media_names[job_id] = yt_title or video.stem
+            media_sources[job_id] = {"url": url, "max_height": max_height, "cookies": cookies_browser}
         finish_job(
             job_id, status="done", message="Vídeo baixado e pronto para marcar.", media_id=job_id,
             name=video.name, max_height=max_height, video_key=video_key,
@@ -608,8 +675,9 @@ def open_path():
     except Exception as exc:
         return jsonify(error=f"Não consegui abrir esse vídeo: {exc}"), 400
     media_id = uuid.uuid4().hex
-    active_media[media_id] = path
-    media_names[media_id] = path.stem
+    with media_lock:
+        active_media[media_id] = path
+        media_names[media_id] = path.stem
     video_key = compute_video_key(
         original_name=path.name,
         file_size=path.stat().st_size,
@@ -709,7 +777,8 @@ def list_recent_exports(*, now: float | None = None,
 @app.post("/api/cleanup")
 def cleanup():
     """Apaga temporários, vídeos baixados (menos o que está aberto) e vídeos exportados."""
-    keep_path = active_media.get((request.json or {}).get("keep_media_id"))
+    with media_lock:
+        keep_path = active_media.get((request.json or {}).get("keep_media_id"))
     with jobs_lock:
         running = [job for job in jobs.values() if job.get("status") == "processing"]
     busy_prefixes = tuple(f"download-{job['id']}-" for job in running if job["kind"] == "download")
@@ -734,11 +803,12 @@ def cleanup():
         if keep_path and item.name.startswith(keep_path.stem) and keep_path.parent == MEDIA_DIR:
             continue
         delete(item)
-        for media_id, path in list(active_media.items()):
-            if path == item:
-                active_media.pop(media_id, None)
-                media_names.pop(media_id, None)
-                media_sources.pop(media_id, None)
+        with media_lock:
+            for media_id, path in list(active_media.items()):
+                if path == item:
+                    active_media.pop(media_id, None)
+                    media_names.pop(media_id, None)
+                    media_sources.pop(media_id, None)
     for item in list(EXPORT_DIR.iterdir()):
         if is_busy_export_file(item.name, busy_dirs):
             continue
@@ -763,8 +833,9 @@ def upload():
         path.unlink(missing_ok=True)
         return jsonify(error=f"Não consegui abrir esse vídeo: {exc}"), 400
     media_id = uuid.uuid4().hex
-    active_media[media_id] = path
-    media_names[media_id] = Path(uploaded.filename).stem
+    with media_lock:
+        active_media[media_id] = path
+        media_names[media_id] = Path(uploaded.filename).stem
     video_key = compute_video_key(
         original_name=uploaded.filename,
         file_size=path.stat().st_size,
@@ -803,7 +874,8 @@ def get_job(job_id: str):
 
 @app.get("/api/media/<media_id>")
 def media(media_id: str):
-    path = active_media.get(media_id)
+    with media_lock:
+        path = active_media.get(media_id)
     if not path or not path.exists():
         return jsonify(error="Vídeo não encontrado."), 404
     return send_file(path, conditional=True)
@@ -879,11 +951,11 @@ def run_ffmpeg(command: list[str], *, job_id: str, content_seconds: float, base_
 
 def export_worker(job_id: str, media_path: Path, segments: list[dict], margin: float,
                   resolution: str = "original", source: dict | None = None,
-                  source_name: str | None = None) -> None:
+                  source_name: str | None = None, media_info: dict | None = None) -> None:
     work_dir = TEMP_DIR / job_id
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
-        info = probe(media_path)
+        info = media_info or probe(media_path)
         duration = info["duration"]
         # "480" ou "720" reduz a altura do vídeo; "original" não mexe. Nunca amplia.
         target_height = int(resolution) if resolution.isdigit() else 0
@@ -986,7 +1058,10 @@ def export_worker(job_id: str, media_path: Path, segments: list[dict], margin: f
 def export():
     data = request.json or {}
     media_id = data.get("media_id")
-    path = active_media.get(media_id)
+    with media_lock:
+        path = active_media.get(media_id)
+        orig_name = (media_names.get(media_id) or path.stem) if path else None
+        source_info = dict(media_sources[media_id]) if media_id in media_sources else None
     if not path or not path.exists():
         return jsonify(error="Carregue um vídeo antes de exportar."), 400
     resolution = str(data.get("resolution", "original"))
@@ -996,21 +1071,27 @@ def export():
     if not isinstance(segments, list) or not segments:
         return jsonify(error="Marque pelo menos um lance antes de exportar."), 400
     try:
-        margin = min(15.0, max(0.0, float(data.get("margin", 3))))
-        duration = probe(path)["duration"]
+        raw_margin = float(data.get("margin", 3))
+        if not math.isfinite(raw_margin):
+            raise ValueError("A margem de corte é inválida.")
+        margin = min(15.0, max(0.0, raw_margin))
+        info = probe(path)
+        duration = info["duration"]
         normalized = []
         for item in segments:
+            if not isinstance(item, dict):
+                raise ValueError("Um dos intervalos marcados é inválido.")
             start, end = float(item["start"]), float(item["end"])
-            if start < 0 or end <= start or start > duration:
+            if (not math.isfinite(start) or not math.isfinite(end)
+                    or start < 0 or end <= start or start >= duration):
                 raise ValueError("Um dos intervalos marcados é inválido.")
             normalized.append({"start": start, "end": min(end, duration)})
     except (KeyError, TypeError, ValueError) as exc:
         return jsonify(error=f"Intervalos inválidos: {exc}"), 400
     job_id = add_job("export")
-    orig_name = media_names.get(media_id) or path.stem
     threading.Thread(
         target=export_worker,
-        args=(job_id, path, normalized, margin, resolution, media_sources.get(media_id), orig_name),
+        args=(job_id, path, normalized, margin, resolution, source_info, orig_name, info),
         daemon=True,
     ).start()
     return jsonify(job_id=job_id), 202
@@ -1145,7 +1226,8 @@ def suggest_worker(job_id: str, media_path: Path, shirt: str,
 @app.post("/api/suggest")
 def suggest_plays():
     data = request.json or {}
-    path = active_media.get(data.get("media_id"))
+    with media_lock:
+        path = active_media.get(data.get("media_id"))
     if not path or not path.exists():
         return jsonify(error="Carregue um vídeo antes de pedir a sugestão."), 400
     shirt = str(data.get("shirt", "clara")).lower()

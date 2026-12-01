@@ -1,6 +1,6 @@
-# Editor de Lances de Handebol — MVP Fase 1
+# Handcut — Editor de Lances de Handebol
 
-Aplicativo local para carregar um vídeo `.mp4` ou `.webm` (ou baixar um vídeo do YouTube), marcar os intervalos de interesse e exportá-los juntos em um único MP4.
+Aplicativo local para carregar um vídeo `.mp4` ou `.webm` (ou baixar um vídeo do YouTube), marcar ou sugerir automaticamente os intervalos de ataque e defesa (Fase 2 com `YOLOX-s`), persistir marcações localmente por vídeo (`markings/`) e exportá-los juntos em um único MP4. No aplicativo empacotado para Windows, vídeos, exportações e marcações ficam na pasta `Videos\Handcut` do usuário.
 
 ## Requisitos
 
