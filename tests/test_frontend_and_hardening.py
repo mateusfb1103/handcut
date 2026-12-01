@@ -44,11 +44,9 @@ class PackagingConfigTests(unittest.TestCase):
         root = Path(app.ROOT)
         iss = (root / "installer" / "handcut-installer.iss").read_text(encoding="utf-8")
         workflow = (root / ".github" / "workflows" / "release-windows.yml").read_text(encoding="utf-8")
-        self.assertRegex(
-            iss,
-            r"(?m)^OutputBaseFilename=Handcut-Setup-\{#MyAppVersion\}\s*$",
-        )
-        self.assertIn("Handcut-Setup-*.exe", workflow)
+        self.assertRegex(iss, r"(?m)^OutputDir=\.\.\\dist\\installer\s*$")
+        self.assertRegex(iss, r"(?m)^OutputBaseFilename=Handcut-Setup\s*$")
+        self.assertIn("dist/installer/*", workflow)
 
 
 class SecurityAndValidationHardeningTests(unittest.TestCase):
