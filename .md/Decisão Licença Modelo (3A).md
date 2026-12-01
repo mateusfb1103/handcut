@@ -59,4 +59,4 @@ A licença dos pesos deve ser conferida diretamente na origem oficial, nunca em 
 
 1. Enviar o formulário de licença da Ultralytics em paralelo (opcional, apenas referência de preço).
 2. ~~*(3B.5, antes de distribuir/mesclar)* Criar branch limpa a partir da `master` sem o binário `yolo11n.onnx` no histórico e remover a branch antiga `fase2-yolo` do remoto.~~ **Concluído em 26/11/2026 (`bdc409a`).**
-3. Avançar sobre o modelo congelado `yolox_s.onnx` para o **Plano B `1A-v2`** (quadras bicolores com rede) e re-validação final `2B` + `3C`.
+3. ~~Avançar sobre o modelo congelado `yolox_s.onnx` para o **Plano B `1A-v2`** (quadras bicolores com rede) e re-validação final `2B` + `3C`.~~ **Concluído em 26/11/2026 (`100% PASSA` nos 4 vídeos oficiais da matriz, ver [Protocolo de Testes Fase 2.md](./Protocolo%20de%20Testes%20Fase%202.md)).**

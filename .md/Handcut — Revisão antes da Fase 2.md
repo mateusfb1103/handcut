@@ -2,6 +2,8 @@
 
 Nov 11, 2026 · @Mateus (atualizado em Nov 18, 2026 com a entrada na Fase 0)
 
+> **Registro histórico (encerrado em Nov 30, 2026):** Esta revisão listava pendências antes do início da Fase 2 e do instalador. Os pontos técnicos aqui apontados já foram resolvidos e validados posteriormente (persistência local em `markings/`, sugestão automática com `YOLOX-s` `Apache-2.0` + Plano B `1A-v2` com `100% PASSA` nos 4 vídeos oficiais, expurgo `3B.5`, Inno Setup e CI/Release no GitHub Actions). Para o estado atual, consulte [Roadmap de distribuição.md](./Roadmap%20de%20distribui%C3%A7%C3%A3o.md) e [Protocolo de Testes Fase 2.md](./Protocolo%20de%20Testes%20Fase%202.md).
+
 > **Nota (Nov 18, 2026):** Os registros preliminares no `handcut.log` (ex.: velocidade ~0,23x e 0 sugestões em quadra azul) serviram como diagnóstico inicial. A validação oficial das metas da Fase 2 segue o protocolo descrito em [Protocolo de Testes Fase 2.md](./Protocolo%20de%20Testes%20Fase%202.md).
 
 Revisei o documento do projeto, o roadmap de distribuição, o guia de instalação e o estado do código. A tabela lista 33 pontos; o status de cada um é um dropdown, e as contagens mudam conforme você os ajusta.
