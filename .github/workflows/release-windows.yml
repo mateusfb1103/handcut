@@ -32,16 +32,20 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Baixar código
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Definir versão da build
         id: version
         shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $raw = "${{ inputs.version }}"
+          if ($env:EVENT_NAME -eq "workflow_dispatch") {
+            $raw = $env:INPUT_VERSION
           } else {
-            $raw = "${{ github.ref_name }}"
+            $raw = $env:REF_NAME
           }
           $clean = $raw.Trim() -replace '^v', ''
           if ([string]::IsNullOrWhiteSpace($clean) -or $clean -match '[^0-9A-Za-z._-]') {
@@ -51,7 +55,7 @@ jobs:
           Write-Host "Versão selecionada: $clean"
 
       - name: Configurar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
           cache: "pip"
@@ -65,7 +69,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Cache de binários em vendor/
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: vendor
           key: vendor-win64-v1-${{ hashFiles('tools/download_vendor.py') }}
@@ -75,8 +79,10 @@ jobs:
 
       - name: Empacotar executável (PyInstaller)
         shell: pwsh
+        env:
+          INCLUDE_ZIP: ${{ inputs.include_zip }}
         run: |
-          if ("${{ inputs.include_zip }}" -eq "true") {
+          if ($env:INCLUDE_ZIP -eq "true") {
             python build.py
           } else {
             python build.py --no-zip
@@ -126,7 +132,7 @@ jobs:
           Get-Content "dist\installer\SHA256SUMS.txt"
 
       - name: Anexar artefatos da execução
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: handcut-windows-${{ steps.version.outputs.app_version }}
           path: dist/installer/*
@@ -135,7 +141,7 @@ jobs:
 
       - name: Publicar GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ steps.version.outputs.app_version }}
           target_commitish: ${{ github.sha }}
