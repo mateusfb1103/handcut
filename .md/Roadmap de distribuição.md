@@ -61,6 +61,7 @@ Marque cada ação ao concluir; a etapa seguinte começa quando o critério da a
 - [ ] Ler as condições de redistribuição do FFmpeg (GPL) e do Deno e registrar as atribuições no pacote.
 - [X] Criar o instalador com o Inno Setup (`installer/handcut-installer.iss`).
 - [X] Gerar o instalador automaticamente com o GitHub Actions (`.github/workflows/release-windows.yml` por tag `v*` ou execução manual + `.github/workflows/ci.yml` para testes).
+- [X] Endurecer cadeia de build/release (GitHub Actions fixadas por SHA, Dependabot para Actions/pip, versões Python fixadas e verificação SHA-256 em `tools/download_vendor.py`).
 - [ ] Avaliar a assinatura digital do instalador (custo) para evitar o aviso do SmartScreen.
 - [ ] Definir como o app avisa que há uma versão nova.
 - [ ] Revisar os termos de uso do download de vídeos e fechar a decisão "Uso dos vídeos baixados".

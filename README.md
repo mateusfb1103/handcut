@@ -76,4 +76,5 @@ Com um vídeo aberto, o bloco "Sugestão automática" analisa o jogo e adiciona 
 - O servidor escuta apenas em `127.0.0.1`, portanto a interface é acessível somente neste computador.
 - O download do YouTube depende do `yt-dlp`, dos componentes EJS e do Deno; pode exigir atualização quando a plataforma mudar.
 - O download informa as mensagens recentes do `yt-dlp`, limita as tentativas de rede e é encerrado após 2 horas.
+- Para integridade do build, `requirements.txt` e `requirements-dev.txt` fixam versões exatas das dependências Python e `tools/download_vendor.py` valida os checksums `SHA-256` dos binários externos (`FFmpeg`, `Deno` e `yt-dlp`).
 - Use apenas vídeos cujo download e uso você esteja autorizado a fazer.
