@@ -1,0 +1,54 @@
+Handcut — Third-Party Software Notices and Licenses
+===================================================
+
+O pacote distribuído do Handcut inclui softwares e modelos de terceiros
+sujeitos às suas respectivas licenças. Os textos completos das licenças dos
+binários e modelos redistribuídos acompanham esta instalação nas pastas
+`licenses/` e `models/`.
+
+1. FFmpeg e FFprobe (ffmpeg.exe / ffprobe.exe)
+   - Projeto:      FFmpeg (https://ffmpeg.org/)
+   - Distribuição: GyanD/codexffmpeg — essentials build (v9.1)
+                   https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+   - Licença:      GNU General Public License v3.0 (GPLv3)
+   - Texto:        licenses/LICENSE-FFMPEG-GPLv3.txt
+   - Código-fonte: O Handcut executa `ffmpeg.exe` e `ffprobe.exe` como
+                   processos externos independentes, sem modificação nos
+                   binários oficiais. O código-fonte correspondente da build
+                   redistribuída pode ser obtido em:
+                   https://ffmpeg.org/download.html
+                   https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+
+2. Deno (deno.exe)
+   - Projeto:      Deno (https://deno.com/ · https://github.com/denoland/deno)
+   - Versão ref.:  v2.9.8
+   - Copyright:    Copyright 2018-2026 the Deno authors
+   - Licença:      MIT License
+   - Texto:        licenses/LICENSE-DENO-MIT.txt
+
+3. yt-dlp (yt-dlp.exe)
+   - Projeto:      yt-dlp (https://github.com/yt-dlp/yt-dlp)
+   - Versão ref.:  2026.11.23 (ou versão mais recente atualizada no pacote)
+   - Licença:      The Unlicense (domínio público)
+   - Texto:        licenses/LICENSE-YTDLP-UNLICENSE.txt
+
+4. YOLOX-s (models/yolox_s.onnx)
+   - Projeto:      Megvii-BaseDetection/YOLOX
+                   https://github.com/Megvii-BaseDetection/YOLOX
+   - Release:      0.1.1rc0 (SHA-256 prefix: c5c2d13e59ae883e)
+   - Copyright:    Copyright (c) Megvii, Inc. and its affiliates.
+   - Licença:      Apache License, Version 2.0
+   - Textos:       models/LICENSE-YOLOX.txt e models/NOTICE
+                   (também copiados em licenses/ no pacote distribuído)
+
+5. Bibliotecas Python empacotadas no runtime
+   - Python:       PSF License Version 2 (https://docs.python.org/3/license.html)
+   - Flask / Werkzeug: BSD-3-Clause License (https://palletsprojects.com/)
+   - pywebview:    BSD-3-Clause License (https://github.com/r0x0r/pywebview)
+   - NumPy:        BSD-3-Clause License (https://numpy.org/)
+   - OpenCV:       Apache License 2.0 (https://opencv.org/)
+   - ONNX Runtime: MIT License (https://github.com/microsoft/onnxruntime)
+
+Aviso: Este arquivo reúne as atribuições técnicas e textos oficiais de
+terceiros incluídos no pacote; a conferência jurídica final dos termos de
+redistribuição permanece recomendada antes de distribuição comercial ampla.

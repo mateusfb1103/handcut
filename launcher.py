@@ -87,6 +87,7 @@ def main() -> None:
     # Sem isto, o link "Baixar" não faz nada dentro da janela. Com isto, o Windows abre
     # o "Salvar como", em que o usuário escolhe a pasta e o nome do arquivo.
     webview.settings["ALLOW_DOWNLOADS"] = True
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     port = start_server()
     api = Api()
     api._window = webview.create_window(

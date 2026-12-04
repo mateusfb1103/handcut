@@ -35,6 +35,7 @@ globalThis.__api = {
   isClipLockedForExport,
   serializeMarkingsState,
   hydrateMarkingsState,
+  resolveUpdateBannerState,
   setCustomOrder: (v) => { hasCustomClipOrder = v; },
   getCustomOrder: () => hasCustomClipOrder,
 };
@@ -147,5 +148,76 @@ assert.deepStrictEqual(norm(restoredEmpty), {
   hasCustomClipOrder: false,
   analysisPeriods: [],
 });
+
+// 7. Update banner state: atualizado / nova versão / offline / dispensado / URL segura
+const upToDate = api.resolveUpdateBannerState({
+  checked: true,
+  update_available: false,
+  current_version: "1.2.0",
+  latest_version: "1.2.0",
+});
+assert.strictEqual(upToDate.visible, false);
+
+const offline = api.resolveUpdateBannerState({
+  checked: false,
+  status: "offline",
+  update_available: false,
+  current_version: "1.2.0",
+  latest_version: null,
+});
+assert.strictEqual(offline.visible, false);
+
+const newRelease = api.resolveUpdateBannerState({
+  checked: true,
+  status: "ok",
+  update_available: true,
+  current_version: "1.2.0",
+  latest_version: "1.3.0",
+  download_url:
+    "https://github.com/mateusfb1103/handcut/releases/download/v1.3.0/Handcut-Setup.exe",
+});
+assert.strictEqual(newRelease.visible, true);
+assert.strictEqual(newRelease.version, "1.3.0");
+assert.ok(newRelease.message.includes("v1.3.0"));
+assert.ok(newRelease.message.includes("v1.2.0"));
+assert.strictEqual(
+  newRelease.href,
+  "https://github.com/mateusfb1103/handcut/releases/download/v1.3.0/Handcut-Setup.exe",
+);
+
+// Dispensar na sessão oculta a mesma versão, mas exibe se sair versão ainda mais nova
+const dismissedSame = api.resolveUpdateBannerState(
+  {
+    checked: true,
+    update_available: true,
+    current_version: "1.2.0",
+    latest_version: "1.3.0",
+  },
+  "1.3.0",
+);
+assert.strictEqual(dismissedSame.visible, false);
+const newerThanDismissed = api.resolveUpdateBannerState(
+  {
+    checked: true,
+    update_available: true,
+    current_version: "1.2.0",
+    latest_version: "1.4.0",
+  },
+  "1.3.0",
+);
+assert.strictEqual(newerThanDismissed.visible, true);
+
+// URL externa inesperada cai no fallback seguro do repositório oficial
+const unsafeUrl = api.resolveUpdateBannerState({
+  checked: true,
+  update_available: true,
+  current_version: "1.2.0",
+  latest_version: "1.3.0",
+  download_url: "https://evil.example/Handcut-Setup.exe",
+});
+assert.strictEqual(
+  unsafeUrl.href,
+  "https://github.com/mateusfb1103/handcut/releases/latest",
+);
 
 console.log("JS_CLIP_FEATURES_TESTS_OK");

@@ -77,4 +77,6 @@ Com um vídeo aberto, o bloco "Sugestão automática" analisa o jogo e adiciona 
 - O download do YouTube depende do `yt-dlp`, dos componentes EJS e do Deno; pode exigir atualização quando a plataforma mudar.
 - O download informa as mensagens recentes do `yt-dlp`, limita as tentativas de rede e é encerrado após 2 horas.
 - Para integridade do build, `requirements.txt` e `requirements-dev.txt` fixam versões exatas das dependências Python e `tools/download_vendor.py` valida os checksums `SHA-256` dos binários externos (`FFmpeg`, `Deno` e `yt-dlp`).
+- Ao abrir a interface, o app consulta de forma assíncrona e cacheada a última release oficial (`GET /api/version-check`, com timeout curto e falha silenciosa sem internet) e exibe um banner discreto quando há versão mais nova disponível.
+- As atribuições e licenças completas dos componentes de terceiros empacotados (`FFmpeg` GPLv3, `Deno` MIT, `yt-dlp` Unlicense e `YOLOX-s` Apache-2.0) ficam em `THIRD_PARTY_NOTICES.txt`, `licenses/` e `models/`, sendo incluídas automaticamente no pacote PyInstaller e no instalador Windows.
 - Use apenas vídeos cujo download e uso você esteja autorizado a fazer.

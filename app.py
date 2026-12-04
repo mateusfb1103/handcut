@@ -13,6 +13,8 @@ import threading
 import time
 import unicodedata
 import uuid
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -24,6 +26,22 @@ ROOT = Path(__file__).resolve().parent
 # Recursos do programa (templates, static, vendor): na versão empacotada ficam dentro do pacote.
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", ROOT))
 FROZEN = bool(getattr(sys, "frozen", False))
+DEFAULT_APP_VERSION = "1.2.0"
+
+
+def _load_app_version() -> str:
+    version_file = RESOURCE_DIR / "VERSION"
+    try:
+        if version_file.is_file():
+            raw = version_file.read_text(encoding="utf-8").strip().lstrip("vV")
+            if raw:
+                return raw
+    except OSError:
+        pass
+    return DEFAULT_APP_VERSION
+
+
+APP_VERSION = _load_app_version()
 DOWNLOAD_MAX_HEIGHT = 480  # qualidade máxima do download do YouTube (usada só para marcar os lances)
 
 
@@ -128,6 +146,206 @@ OUTRO_FILE = RESOURCE_DIR / "static" / "videos" / "outro.mp4"
 # Duração (em segundos) da transição para preto no fim do último lance, antes do encerramento.
 OUTRO_FADE_SECONDS = 0.5
 EXPORT_RETENTION_SECONDS = 72 * 60 * 60  # janela de 72h exibida em "Disponíveis para baixar"
+GITHUB_RELEASES_API_URL = "https://api.github.com/repos/mateusfb1103/handcut/releases/latest"
+GITHUB_RELEASES_PAGE_URL = "https://github.com/mateusfb1103/handcut/releases/latest"
+GITHUB_ALLOWED_RELEASE_PREFIX = "https://github.com/mateusfb1103/handcut/"
+VERSION_CHECK_TIMEOUT_SECONDS = 3.0
+VERSION_CHECK_CACHE_TTL_SECONDS = 6 * 60 * 60
+VERSION_CHECK_ERROR_TTL_SECONDS = 5 * 60
+
+version_check_lock = threading.Lock()
+_version_check_state: dict = {
+    "checked_at": 0.0,
+    "ttl": 0.0,
+    "status": "idle",
+    "latest_version": None,
+    "release_url": GITHUB_RELEASES_PAGE_URL,
+    "download_url": GITHUB_RELEASES_PAGE_URL,
+    "event": None,
+}
+
+
+def parse_version(raw: str | None) -> tuple[tuple[int, ...], tuple[tuple[int, int | str], ...]] | None:
+    """Converte uma string de versão (ex.: 'v1.2.0', '1.3.0-beta.1') para tupla comparável."""
+    if not raw or not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    if cleaned.lower().startswith("v"):
+        cleaned = cleaned[1:]
+    cleaned = cleaned.split("+", 1)[0]
+    match = re.fullmatch(r"(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?", cleaned)
+    if not match:
+        return None
+    core_parts = [int(part) for part in match.group(1).split(".")]
+    while len(core_parts) < 3:
+        core_parts.append(0)
+    prerelease_raw = match.group(2)
+    if not prerelease_raw:
+        prerelease: tuple[tuple[int, int | str], ...] = ()
+    else:
+        tokens: list[tuple[int, int | str]] = []
+        for token in prerelease_raw.split("."):
+            if token.isdigit():
+                tokens.append((0, int(token)))
+            else:
+                tokens.append((1, token.lower()))
+        prerelease = tuple(tokens)
+    return tuple(core_parts), prerelease
+
+
+def is_newer_version(latest: str | None, current: str | None) -> bool:
+    """Retorna True se `latest` for estritamente mais nova que `current`."""
+    parsed_latest = parse_version(latest)
+    parsed_current = parse_version(current)
+    if parsed_latest is None or parsed_current is None:
+        return False
+    latest_core, latest_pre = parsed_latest
+    current_core, current_pre = parsed_current
+    max_len = max(len(latest_core), len(current_core))
+    latest_padded = latest_core + (0,) * (max_len - len(latest_core))
+    current_padded = current_core + (0,) * (max_len - len(current_core))
+    if latest_padded != current_padded:
+        return latest_padded > current_padded
+    if not latest_pre and not current_pre:
+        return False
+    if not latest_pre and current_pre:
+        return True
+    if latest_pre and not current_pre:
+        return False
+    return latest_pre > current_pre
+
+
+def _safe_release_url(url: str | None, fallback: str = GITHUB_RELEASES_PAGE_URL) -> str:
+    candidate = str(url or "").strip()
+    if candidate.startswith(GITHUB_ALLOWED_RELEASE_PREFIX):
+        return candidate
+    return fallback
+
+
+def fetch_latest_release(timeout: float = VERSION_CHECK_TIMEOUT_SECONDS) -> dict | None:
+    """Consulta a GitHub Releases API (latest) com timeout curto e sem propagar falhas de rede."""
+    req = urllib.request.Request(
+        GITHUB_RELEASES_API_URL,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"Handcut/{APP_VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            payload = json.loads(response.read(256 * 1024).decode("utf-8", errors="replace"))
+    except (OSError, urllib.error.URLError, ValueError, TimeoutError):
+        return None
+    if not isinstance(payload, dict) or payload.get("draft") or payload.get("prerelease"):
+        return None
+    raw_tag = str(payload.get("tag_name") or "").strip()
+    if parse_version(raw_tag) is None:
+        return None
+    latest_version = raw_tag.lstrip("vV")
+    release_url = _safe_release_url(payload.get("html_url"), GITHUB_RELEASES_PAGE_URL)
+    download_url = release_url
+    for asset in payload.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "").lower()
+        if name.endswith(".exe"):
+            download_url = _safe_release_url(asset.get("browser_download_url"), release_url)
+            break
+    return {
+        "latest_version": latest_version,
+        "release_url": release_url,
+        "download_url": download_url,
+    }
+
+
+def reset_version_check_cache() -> None:
+    with version_check_lock:
+        _version_check_state.update({
+            "checked_at": 0.0,
+            "ttl": 0.0,
+            "status": "idle",
+            "latest_version": None,
+            "release_url": GITHUB_RELEASES_PAGE_URL,
+            "download_url": GITHUB_RELEASES_PAGE_URL,
+            "event": None,
+        })
+
+
+def _format_version_check_payload(state: dict) -> dict:
+    status = state.get("status") or "offline"
+    latest = state.get("latest_version") if status == "ok" else None
+    checked = status == "ok" and latest is not None
+    return {
+        "current_version": APP_VERSION,
+        "latest_version": latest,
+        "update_available": is_newer_version(latest, APP_VERSION) if checked else False,
+        "release_url": state.get("release_url") or GITHUB_RELEASES_PAGE_URL,
+        "download_url": state.get("download_url") or GITHUB_RELEASES_PAGE_URL,
+        "checked": checked,
+        "status": status,
+    }
+
+
+def get_version_check_status(*, force: bool = False, wait: bool = True) -> dict:
+    """Consulta assíncrona e cacheada da última versão disponível (falha silenciosa se offline)."""
+    now = time.monotonic()
+    event_to_wait: threading.Event | None = None
+    start_worker = False
+
+    with version_check_lock:
+        fresh = (
+            not force
+            and _version_check_state["status"] in {"ok", "offline"}
+            and (now - _version_check_state["checked_at"]) < _version_check_state["ttl"]
+        )
+        if fresh:
+            return _format_version_check_payload(_version_check_state)
+
+        existing_event = _version_check_state.get("event")
+        if existing_event is not None and not existing_event.is_set():
+            event_to_wait = existing_event
+        else:
+            event_to_wait = threading.Event()
+            _version_check_state["event"] = event_to_wait
+            if _version_check_state["status"] == "idle":
+                _version_check_state["status"] = "pending"
+            start_worker = True
+
+    if start_worker:
+        def _worker(done_event: threading.Event) -> None:
+            try:
+                info = fetch_latest_release(timeout=VERSION_CHECK_TIMEOUT_SECONDS)
+            except Exception:
+                info = None
+            finished_at = time.monotonic()
+            with version_check_lock:
+                if info:
+                    _version_check_state.update({
+                        "checked_at": finished_at,
+                        "ttl": VERSION_CHECK_CACHE_TTL_SECONDS,
+                        "status": "ok",
+                        "latest_version": info["latest_version"],
+                        "release_url": info["release_url"],
+                        "download_url": info["download_url"],
+                    })
+                else:
+                    _version_check_state.update({
+                        "checked_at": finished_at,
+                        "ttl": VERSION_CHECK_ERROR_TTL_SECONDS,
+                        "status": "offline",
+                        "latest_version": None,
+                        "release_url": GITHUB_RELEASES_PAGE_URL,
+                        "download_url": GITHUB_RELEASES_PAGE_URL,
+                    })
+                done_event.set()
+
+        threading.Thread(target=_worker, args=(event_to_wait,), daemon=True).start()
+
+    if wait and event_to_wait is not None:
+        event_to_wait.wait(timeout=VERSION_CHECK_TIMEOUT_SECONDS + 0.5)
+
+    with version_check_lock:
+        return _format_version_check_payload(_version_check_state)
 
 
 def run(command: list[str], *, timeout: int | None = None) -> subprocess.CompletedProcess:
@@ -658,7 +876,7 @@ def download_worker(job_id: str, url: str, cookies_browser: str = "") -> None:
 
 @app.get("/")
 def index():
-    return render_template("index.html", data_dir=str(DATA_DIR))
+    return render_template("index.html", data_dir=str(DATA_DIR), app_version=APP_VERSION)
 
 
 @app.post("/api/open-path")
@@ -706,8 +924,15 @@ def format_size(size: float) -> str:
 def maintenance():
     sizes = {name: sum(tree_size(item) for item in folder.iterdir())
              for name, folder in (("media", MEDIA_DIR), ("exports", EXPORT_DIR), ("temp", TEMP_DIR))}
-    return jsonify(ytdlp_version=ytdlp_version(), data_dir=str(DATA_DIR),
+    return jsonify(app_version=APP_VERSION, ytdlp_version=ytdlp_version(), data_dir=str(DATA_DIR),
                    used=format_size(sum(sizes.values())), **sizes)
+
+
+@app.get("/api/version-check")
+def version_check():
+    wait = str(request.args.get("wait", "1")).strip().lower() not in {"0", "false", "no"}
+    force = str(request.args.get("force", "0")).strip().lower() in {"1", "true", "yes"}
+    return jsonify(get_version_check_status(force=force, wait=wait))
 
 
 @app.post("/api/update-ytdlp")
