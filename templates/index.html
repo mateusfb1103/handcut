@@ -25,6 +25,34 @@
         <span class="local-badge"><i></i> Processamento local</span>
       </header>
 
+      <div
+        id="update-banner"
+        class="update-banner hidden"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="update-banner-dot" aria-hidden="true"></span>
+        <p id="update-banner-text" class="update-banner-text"></p>
+        <a
+          id="update-banner-link"
+          class="update-banner-link"
+          href="https://github.com/mateusfb1103/handcut/releases/latest"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Baixar atualização
+        </a>
+        <button
+          id="update-banner-dismiss"
+          class="update-banner-dismiss"
+          type="button"
+          aria-label="Dispensar aviso de atualização"
+          title="Dispensar aviso"
+        >
+          ×
+        </button>
+      </div>
+
       <div id="workspace" class="workspace">
         <section id="source-panel" class="panel source-panel">
           <div class="section-heading">
@@ -384,6 +412,7 @@
         </section>
         <footer>
           <div class="footer-tools">
+            <span id="app-version" class="muted">Handcut v{{ app_version }}</span>
             <span id="ytdlp-version" class="muted"></span>
             <button id="update-ytdlp" class="text-button" type="button">
               Atualizar yt-dlp

@@ -9,7 +9,7 @@ on:
       version:
         description: "Versão do instalador (ex.: 1.2.0)"
         required: true
-        default: "1.1.0-test"
+        default: "1.2.0-test"
       publish_release:
         description: "Publicar GitHub Release (cria a tag v<versão>)"
         type: boolean
@@ -80,12 +80,13 @@ jobs:
       - name: Empacotar executável (PyInstaller)
         shell: pwsh
         env:
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
           INCLUDE_ZIP: ${{ inputs.include_zip }}
         run: |
           if ($env:INCLUDE_ZIP -eq "true") {
-            python build.py
+            python build.py --version "$env:APP_VERSION"
           } else {
-            python build.py --no-zip
+            python build.py --no-zip --version "$env:APP_VERSION"
           }
 
       - name: Compilar instalador (Inno Setup)

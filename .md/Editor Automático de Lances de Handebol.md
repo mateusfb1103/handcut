@@ -139,7 +139,7 @@ A parte legal não é aconselhamento jurídico: vale confirmar com o clube ou a 
 
 ## Perguntas em aberto e próximos passos
 
-O próximo passo concreto envolve fechar os itens não técnicos da Etapa D (atribuições legais de redistribuição do FFmpeg/Deno, revisão dos termos de download e avaliação da assinatura digital no Windows) e, em seguida, o empacotamento para macOS (ver [Roadmap de distribuição.md](./Roadmap%20de%20distribui%C3%A7%C3%A3o.md)).
+O fechamento técnico da Etapa D foi concluído (instalador, CI/CD, aviso de atualização em `GET /api/version-check` e atribuições de licenças de terceiros em `THIRD_PARTY_NOTICES.txt` e `licenses/`). Os próximos passos pendentes fora de código Windows são a conferência jurídica dos termos de download/licenças, a decisão sobre assinatura digital (SmartScreen) e, em seguida, o empacotamento para macOS (ver [Roadmap de distribuição.md](./Roadmap%20de%20distribui%C3%A7%C3%A3o.md)).
 
 **Perguntas em aberto**
 

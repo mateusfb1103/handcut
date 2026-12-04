@@ -22,7 +22,7 @@ Quatro decisões estão fechadas, quatro são provisórias e uma depende de test
 
 &#91;embedded content: roadmap · 5 etapas, 4 critérios de avanço\]
 
-As etapas A, B e C — além da validação técnica da Fase 2 e da persistência local de marcações na etapa E — foram concluídas; o foco atual é fechar os itens finais da etapa D (atribuições legais de FFmpeg/Deno, assinatura digital e revisão dos termos de uso) antes de avançar para a versão macOS na etapa E.
+As etapas A, B e C — além da validação técnica da Fase 2, da persistência local de marcações na etapa E e do fechamento técnico da etapa D (instalador, CI/CD, aviso de atualização e atribuições de licenças no pacote) — foram concluídas; restam apenas os itens não técnicos da etapa D (conferência jurídica dos termos/licenças e decisão sobre assinatura digital) antes da expansão macOS na etapa E.
 
 ## Checklist por etapa
 
@@ -58,13 +58,13 @@ Marque cada ação ao concluir; a etapa seguinte começa quando o critério da a
 
 ### D · Instalador e estabilidade
 
-- [ ] Ler as condições de redistribuição do FFmpeg (GPL) e do Deno e registrar as atribuições no pacote.
+- [X] Ler as condições de redistribuição do FFmpeg (GPLv3), Deno (MIT), yt-dlp (Unlicense) e YOLOX-s (Apache-2.0) e registrar/empacotar as atribuições oficiais no pacote (`THIRD_PARTY_NOTICES.txt` e `licenses/` em `build.py` e `installer/handcut-installer.iss`; conferência jurídica final pendente antes de venda comercial).
 - [X] Criar o instalador com o Inno Setup (`installer/handcut-installer.iss`).
 - [X] Gerar o instalador automaticamente com o GitHub Actions (`.github/workflows/release-windows.yml` por tag `v*` ou execução manual + `.github/workflows/ci.yml` para testes).
 - [X] Endurecer cadeia de build/release (GitHub Actions fixadas por SHA, Dependabot para Actions/pip, versões Python fixadas e verificação SHA-256 em `tools/download_vendor.py`).
 - [ ] Avaliar a assinatura digital do instalador (custo) para evitar o aviso do SmartScreen.
-- [ ] Definir como o app avisa que há uma versão nova.
-- [ ] Revisar os termos de uso do download de vídeos e fechar a decisão "Uso dos vídeos baixados".
+- [X] Definir e implementar como o app avisa que há uma versão nova (`APP_VERSION`, endpoint `GET /api/version-check` assíncrono/cacheado à GitHub Releases API com falha silenciosa offline e banner discreto na interface).
+- [ ] Revisar os termos de uso do download de vídeos e fechar a decisão "Uso dos vídeos baixados" (conferência jurídica).
 
 ### E · Depois, sem prazo (Fase 2 — sugestão automática com `YOLOX-s` `Apache-2.0`)
 

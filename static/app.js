@@ -187,6 +187,38 @@ function hydrateMarkingsState(saved, clipFactory = createClip) {
   };
 }
 
+const UPDATE_DISMISS_STORAGE_KEY = "handcut_dismissed_update_version";
+const DEFAULT_UPDATE_URL = "https://github.com/mateusfb1103/handcut/releases/latest";
+
+function resolveUpdateBannerState(data, dismissedVersion = null) {
+  if (!data || !data.checked || !data.update_available || !data.latest_version) {
+    return { visible: false, version: null, message: "", href: DEFAULT_UPDATE_URL };
+  }
+  const latest = String(data.latest_version).trim().replace(/^v/i, "");
+  if (!latest) {
+    return { visible: false, version: null, message: "", href: DEFAULT_UPDATE_URL };
+  }
+  const dismissed =
+    typeof dismissedVersion === "string"
+      ? dismissedVersion.trim().replace(/^v/i, "")
+      : "";
+  if (dismissed && dismissed === latest) {
+    return { visible: false, version: latest, message: "", href: DEFAULT_UPDATE_URL };
+  }
+  const current = String(data.current_version || "").trim().replace(/^v/i, "");
+  const candidateUrl = String(data.download_url || data.release_url || "").trim();
+  const href = candidateUrl.startsWith("https://github.com/mateusfb1103/handcut/")
+    ? candidateUrl
+    : DEFAULT_UPDATE_URL;
+  const suffix = current ? ` (você está na v${current})` : "";
+  return {
+    visible: true,
+    version: latest,
+    message: `Nova versão v${latest} disponível${suffix}.`,
+    href,
+  };
+}
+
 function formatTime(seconds) {
   const value = Math.max(0, Math.floor(Number(seconds) || 0));
   const hours = Math.floor(value / 3600);
@@ -1890,5 +1922,63 @@ $("#cleanup").addEventListener("click", (event) => {
   });
 });
 
+let latestUpdateVersion = null;
+
+function readDismissedUpdateVersion() {
+  try {
+    return window.sessionStorage.getItem(UPDATE_DISMISS_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveDismissedUpdateVersion(version) {
+  try {
+    if (version) {
+      window.sessionStorage.setItem(UPDATE_DISMISS_STORAGE_KEY, version);
+    }
+  } catch {
+    // Ignora caso sessionStorage não esteja disponível
+  }
+}
+
+function applyUpdateBanner(data) {
+  const banner = $("#update-banner");
+  const textEl = $("#update-banner-text");
+  const linkEl = $("#update-banner-link");
+  if (!banner || !textEl || !linkEl) return;
+
+  const state = resolveUpdateBannerState(data, readDismissedUpdateVersion());
+  latestUpdateVersion = state.version;
+  if (!state.visible) {
+    banner.classList.add("hidden");
+    return;
+  }
+  textEl.textContent = state.message;
+  linkEl.href = state.href;
+  banner.classList.remove("hidden");
+}
+
+async function checkAppUpdate() {
+  try {
+    const response = await fetch("/api/version-check", { cache: "no-store" });
+    if (!response.ok) return;
+    const data = await response.json();
+    applyUpdateBanner(data);
+  } catch {
+    // Falha silenciosa sem internet ou erro de rede
+  }
+}
+
+const updateDismissButton = $("#update-banner-dismiss");
+if (updateDismissButton) {
+  updateDismissButton.addEventListener("click", () => {
+    const banner = $("#update-banner");
+    if (banner) banner.classList.add("hidden");
+    saveDismissedUpdateVersion(latestUpdateVersion);
+  });
+}
+
 refreshMaintenance();
 refreshExports();
+checkAppUpdate();

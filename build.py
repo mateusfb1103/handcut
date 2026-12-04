@@ -23,6 +23,15 @@ REQUIRED_TOOLS = [f"{name}{SUFFIX}" for name in ("ffmpeg", "ffprobe", "deno", "y
 ICON_PATH = ROOT / "handcut.ico"
 MODEL_PATH = ROOT / "models" / "yolox_s.onnx"  # modelo YOLOX-s Apache-2.0 da sugestão automática (Fase 2)
 MODEL_LICENSE_FILES = (ROOT / "models" / "LICENSE-YOLOX.txt", ROOT / "models" / "NOTICE")
+THIRD_PARTY_NOTICES_PATH = ROOT / "THIRD_PARTY_NOTICES.txt"
+LICENSES_DIR = ROOT / "licenses"
+THIRD_PARTY_LICENSE_FILES = (
+    THIRD_PARTY_NOTICES_PATH,
+    LICENSES_DIR / "LICENSE-FFMPEG-GPLv3.txt",
+    LICENSES_DIR / "LICENSE-DENO-MIT.txt",
+    LICENSES_DIR / "LICENSE-YTDLP-UNLICENSE.txt",
+)
+
 
 def check_vendor() -> None:
     vendor = ROOT / "vendor"
@@ -31,13 +40,25 @@ def check_vendor() -> None:
         sys.exit(f"Ícone não encontrado: {ICON_PATH}")
     if not MODEL_PATH.is_file():
         sys.exit(f"Modelo YOLOX não encontrado: {MODEL_PATH}")
-    missing_license = [str(p) for p in MODEL_LICENSE_FILES if not p.is_file()]
+    missing_license = [str(p) for p in (*MODEL_LICENSE_FILES, *THIRD_PARTY_LICENSE_FILES) if not p.is_file()]
     if missing_license:
-        sys.exit("Faltam arquivos obrigatórios de licença Apache-2.0 do modelo:\n  " + "\n  ".join(missing_license))
+        sys.exit(
+            "Faltam arquivos obrigatórios de licenças/atribuições de terceiros:\n  "
+            + "\n  ".join(missing_license)
+        )
 
     missing = [name for name in REQUIRED_TOOLS if not (vendor / name).is_file()]
     if missing:
         sys.exit(f"Faltam arquivos em {vendor}:\n  " + "\n  ".join(missing))
+
+
+def stage_license_files(dist_app_dir: Path) -> None:
+    """Copia avisos e licenças de terceiros para a raiz de dist/Handcut/ para acesso direto."""
+    shutil.copy2(THIRD_PARTY_NOTICES_PATH, dist_app_dir / THIRD_PARTY_NOTICES_PATH.name)
+    target_licenses = dist_app_dir / "licenses"
+    target_licenses.mkdir(parents=True, exist_ok=True)
+    for src in (*THIRD_PARTY_LICENSE_FILES[1:], *MODEL_LICENSE_FILES):
+        shutil.copy2(src, target_licenses / src.name)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -46,6 +67,11 @@ def main(argv: list[str] | None = None) -> None:
         "--no-zip",
         action="store_true",
         help="Gera apenas dist/Handcut/ sem criar dist/Handcut.zip (útil quando só o instalador será gerado).",
+    )
+    parser.add_argument(
+        "--version",
+        default=None,
+        help="Grava a versão do aplicativo (ex.: 1.2.0) em VERSION dentro do pacote empacotado.",
     )
     args = parser.parse_args(argv)
 
@@ -62,14 +88,25 @@ def main(argv: list[str] | None = None) -> None:
         "--add-data", f"{ROOT / 'static'}{separator}static",
         "--add-data", f"{ROOT / 'vendor'}{separator}vendor",
         "--add-data", f"{ROOT / 'models'}{separator}models",
+        "--add-data", f"{LICENSES_DIR}{separator}licenses",
+        "--add-data", f"{THIRD_PARTY_NOTICES_PATH}{separator}.",
         # O detector.py só é importado quando a pessoa pede a sugestão, então o PyInstaller não o
         # vê sozinho. O onnxruntime traz bibliotecas nativas (DLLs) que precisam ir junto.
         "--hidden-import", "detector",
         "--collect-all", "onnxruntime",
         "--icon", str(ICON_PATH),
-        str(ROOT / "launcher.py"),
     ]
+    if args.version:
+        clean_version = str(args.version).strip().lstrip("vV")
+        if clean_version:
+            build_dir = ROOT / "build"
+            build_dir.mkdir(parents=True, exist_ok=True)
+            version_file = build_dir / "VERSION"
+            version_file.write_text(f"{clean_version}\n", encoding="utf-8")
+            command.extend(["--add-data", f"{version_file}{separator}."])
+    command.append(str(ROOT / "launcher.py"))
     subprocess.run(command, cwd=ROOT, check=True)
+    stage_license_files(ROOT / "dist" / APP_NAME)
     if args.no_zip:
         print(f"\nPronto:\n  pasta: {ROOT / 'dist' / APP_NAME}")
         return
